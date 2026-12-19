@@ -5,7 +5,8 @@
 **MVP delivery.** The Flutter/Dart app has local MP3/MP4 import and playback,
 a persistent offline library, and responsive English/Turkish UI. The Android
 APK has been built and verified locally. A Windows setup installer is
-configured on a Windows CI runner; it cannot be compiled on this Linux host.
+successfully built on the Windows CI runner; it cannot be compiled on this
+Linux host.
 Remote APIs and other nonessential planned features are not part of this
 prototype.
 

@@ -15,8 +15,8 @@
   interface implemented.
 - [x] Android release APK built locally and APK signature/package metadata
   verified; the prototype uses debug signing only.
-- [ ] Single-file Windows setup installer configured with Inno Setup; validate
-  on its Windows runner.
+- [x] Single-file Windows setup installer built with Inno Setup on the Windows
+  CI runner.
 - [ ] Architecture: define media, storage, theme sandbox, adapters, packaging,
   and selective-download designs.
 - [x] MVP implementation: local library, MP3/MP4 playback, player controls,
@@ -26,7 +26,7 @@
 - [ ] Integrations: free API adapters, metadata/artwork/lyrics, and fallbacks.
 - [ ] User features: notes, per-song notes, scheduled reminders, optional
   desktop presence, and easter eggs.
-- [ ] MVP delivery: validate the Windows setup `.exe` on a Windows runner;
+- [x] MVP delivery: build the Windows setup `.exe` on a Windows runner;
   Android `.apk` is built.
 - [ ] Later platform delivery: selective setup experience, Linux packaging,
   and Android widgets.
