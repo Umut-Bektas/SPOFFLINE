@@ -13,6 +13,8 @@
   Android private-copy storage, and Windows folder scanning implemented.
 - [x] MVP UI: responsive player/library layout and initial English/Turkish
   interface implemented.
+- [x] Media selection starts playback; last-played item and play position
+  persist across app restarts without moving desktop source files.
 - [x] MVP settings and update flow: language/theme options, startup GitHub
   release checks, update opt-out per version, and version-tag release workflow.
 - [x] Android release APK built locally and APK signature/package metadata

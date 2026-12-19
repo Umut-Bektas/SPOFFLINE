@@ -10,6 +10,7 @@ class LocalLibrary {
   LocalLibrary(this._preferences, this._supportDirectory, this._isAndroid);
 
   static const _storageKey = 'library.tracks';
+  static const _playbackKey = 'playback.last';
 
   final SharedPreferences _preferences;
   final Directory _supportDirectory;
@@ -17,6 +18,23 @@ class LocalLibrary {
   final List<MediaTrack> _tracks = [];
 
   List<MediaTrack> get tracks => List.unmodifiable(_tracks);
+
+  PlaybackCheckpoint? get playbackCheckpoint {
+    final serialized = _preferences.getString(_playbackKey);
+    if (serialized == null) return null;
+
+    final decoded = jsonDecode(serialized);
+    if (decoded is! Map<String, dynamic> ||
+        decoded['path'] is! String ||
+        decoded['positionMs'] is! int) {
+      throw const FormatException('The saved playback state is invalid.');
+    }
+
+    return PlaybackCheckpoint(
+      path: decoded['path'] as String,
+      position: Duration(milliseconds: decoded['positionMs'] as int),
+    );
+  }
 
   static Future<LocalLibrary> create() async {
     final library = LocalLibrary(
@@ -44,6 +62,31 @@ class LocalLibrary {
 
   Future<int> importPaths(Iterable<String> paths) => _addPaths(paths);
 
+  Future<List<MediaTrack>> importAndGetTracks(Iterable<String> paths) async {
+    final result = await _importPaths(paths);
+    return result.tracks;
+  }
+
+  Future<void> savePlaybackState(MediaTrack track, Duration position) async {
+    final saved = await _preferences.setString(
+      _playbackKey,
+      jsonEncode({
+        'path': track.path,
+        'positionMs': position.inMilliseconds < 0 ? 0 : position.inMilliseconds,
+      }),
+    );
+    if (!saved) {
+      throw StateError('The playback position could not be saved.');
+    }
+  }
+
+  Future<void> clearPlaybackState() async {
+    final removed = await _preferences.remove(_playbackKey);
+    if (!removed) {
+      throw StateError('The saved playback state could not be cleared.');
+    }
+  }
+
   Future<int> scanDirectory(String directoryPath) async {
     if (_isAndroid) {
       throw UnsupportedError('Folder scanning is only available on Windows.');
@@ -63,18 +106,30 @@ class LocalLibrary {
         paths.add(entity.path);
       }
     }
-    return _addPaths(paths);
+    return importPaths(paths);
   }
 
   Future<int> _addPaths(Iterable<String> paths) async {
+    final result = await _importPaths(paths);
+    return result.added;
+  }
+
+  Future<_ImportResult> _importPaths(Iterable<String> paths) async {
     var added = 0;
+    final importedTracks = <MediaTrack>[];
     for (final sourcePath in paths) {
       if (!_isSupported(sourcePath)) {
         throw FormatException(
           'Only MP3 and MP4 files are supported: $sourcePath',
         );
       }
-      if (_tracks.any((track) => p.equals(track.path, sourcePath))) continue;
+      final existing = _tracks.where(
+        (track) => p.equals(track.path, sourcePath),
+      );
+      if (existing.isNotEmpty) {
+        importedTracks.add(existing.first);
+        continue;
+      }
 
       final source = File(sourcePath);
       if (!await source.exists()) {
@@ -114,8 +169,9 @@ class LocalLibrary {
         rethrow;
       }
       added++;
+      importedTracks.add(track);
     }
-    return added;
+    return _ImportResult(tracks: importedTracks, added: added);
   }
 
   Future<void> remove(MediaTrack track) async {
@@ -151,4 +207,18 @@ class LocalLibrary {
     final extension = p.extension(filePath).toLowerCase();
     return extension == '.mp3' || extension == '.mp4';
   }
+}
+
+class PlaybackCheckpoint {
+  const PlaybackCheckpoint({required this.path, required this.position});
+
+  final String path;
+  final Duration position;
+}
+
+class _ImportResult {
+  const _ImportResult({required this.tracks, required this.added});
+
+  final List<MediaTrack> tracks;
+  final int added;
 }

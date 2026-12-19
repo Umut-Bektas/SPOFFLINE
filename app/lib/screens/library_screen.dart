@@ -28,15 +28,19 @@ class LibraryScreen extends StatefulWidget {
   State<LibraryScreen> createState() => _LibraryScreenState();
 }
 
-class _LibraryScreenState extends State<LibraryScreen> {
+class _LibraryScreenState extends State<LibraryScreen>
+    with WidgetsBindingObserver {
   late final Player _player = Player();
   late final VideoController _videoController = VideoController(_player);
   late final StreamSubscription<bool> _completionSubscription;
   late final StreamSubscription<String> _errorSubscription;
+  late final StreamSubscription<Duration> _positionSubscription;
 
   MediaTrack? _selectedTrack;
   bool _busy = false;
   bool _libraryBusy = false;
+  Duration _lastQueuedPosition = Duration.zero;
+  Future<void> _playbackSaveQueue = Future<void>.value();
   bool _isTurkish =
       WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'tr';
 
@@ -48,6 +52,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _completionSubscription = _player.stream.completed.listen((completed) {
       if (completed && mounted) {
         _playNext();
@@ -58,15 +63,38 @@ class _LibraryScreenState extends State<LibraryScreen> {
         _showMessage(_text('Playback error: $error', 'Oynatma hatası: $error'));
       }
     });
+    _positionSubscription = _player.stream.position.listen((position) {
+      if (_busy || _selectedTrack == null) return;
+      final elapsed =
+          (position.inMilliseconds - _lastQueuedPosition.inMilliseconds).abs();
+      if (elapsed >= const Duration(seconds: 5).inMilliseconds) {
+        unawaited(_savePlaybackPosition(position));
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_checkForUpdates());
+      if (mounted) {
+        unawaited(_restoreLastPlayback());
+        unawaited(_checkForUpdates());
+      }
     });
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      unawaited(_savePlaybackPosition(_player.state.position));
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_savePlaybackPosition(_player.state.position));
     unawaited(_completionSubscription.cancel());
     unawaited(_errorSubscription.cancel());
+    unawaited(_positionSubscription.cancel());
     unawaited(_player.dispose());
     super.dispose();
   }
@@ -90,7 +118,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
         }
         return filePath;
       });
-      final added = await widget.library.importPaths(paths);
+      final existingPaths = widget.library.tracks
+          .map((track) => track.path)
+          .toSet();
+      final importedTracks = await widget.library.importAndGetTracks(paths);
+      final added = importedTracks
+          .where((track) => !existingPaths.contains(track.path))
+          .length;
       if (!mounted) return;
       setState(() {});
       _showMessage(
@@ -101,6 +135,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
               )
             : _text('$added file(s) added.', '$added dosya eklendi.'),
       );
+      if (importedTracks.isNotEmpty) {
+        final trackToPlay = importedTracks.firstWhere(
+          (track) => track.kind == MediaKind.audio,
+          orElse: () => importedTracks.first,
+        );
+        await _playTrack(trackToPlay);
+      }
     } catch (error) {
       if (mounted) {
         _showMessage(
@@ -157,11 +198,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
       return;
     }
 
+    final previousTrack = _selectedTrack;
+    if (previousTrack != null) {
+      await _savePlaybackPosition(_player.state.position, track: previousTrack);
+    }
     setState(() {
       _selectedTrack = track;
       _busy = true;
     });
+    _lastQueuedPosition = Duration.zero;
     try {
+      await _queuePlaybackSave(track, Duration.zero);
       await _player.open(Media(track.path));
     } catch (error) {
       if (mounted) {
@@ -176,6 +223,87 @@ class _LibraryScreenState extends State<LibraryScreen> {
         });
       }
     }
+  }
+
+  Future<void> _restoreLastPlayback() async {
+    try {
+      final checkpoint = widget.library.playbackCheckpoint;
+      if (checkpoint == null) return;
+
+      MediaTrack? track;
+      for (final savedTrack in widget.library.tracks) {
+        if (savedTrack.path == checkpoint.path) {
+          track = savedTrack;
+          break;
+        }
+      }
+      if (track == null) return;
+
+      final available = await File(track.path).exists();
+      if (!mounted) return;
+      setState(() {
+        _selectedTrack = track;
+        _busy = true;
+      });
+      if (!available) {
+        setState(() => _busy = false);
+        _showMessage(
+          _text(
+            'The last-played file is no longer available at its saved location.',
+            'Son çalınan dosya kayıtlı konumunda artık bulunamıyor.',
+          ),
+        );
+        return;
+      }
+
+      await _player.open(Media(track.path), play: false);
+      final duration = _player.state.duration;
+      final position =
+          duration > Duration.zero && checkpoint.position > duration
+          ? duration
+          : checkpoint.position;
+      if (position > Duration.zero) await _player.seek(position);
+      _lastQueuedPosition = position;
+    } catch (error) {
+      if (mounted) {
+        _showMessage(
+          _text(
+            'Could not restore the last-played file: $error',
+            'Son çalınan dosya geri yüklenemedi: $error',
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _savePlaybackPosition(
+    Duration position, {
+    MediaTrack? track,
+  }) async {
+    final activeTrack = track ?? _selectedTrack;
+    if (activeTrack == null || (_busy && track == null)) return;
+    await _queuePlaybackSave(activeTrack, position);
+  }
+
+  Future<void> _queuePlaybackSave(MediaTrack track, Duration position) async {
+    if (_selectedTrack == track) _lastQueuedPosition = position;
+    _playbackSaveQueue = _playbackSaveQueue
+        .then((_) async {
+          await widget.library.savePlaybackState(track, position);
+        })
+        .catchError((Object error) {
+          if (mounted) {
+            _showMessage(
+              _text(
+                'Could not save playback position: $error',
+                'Oynatma konumu kaydedilemedi: $error',
+              ),
+            );
+          }
+        });
+    await _playbackSaveQueue;
   }
 
   Future<void> _playNext() async {
@@ -203,6 +331,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
       if (_selectedTrack == track) {
         await _player.stop();
         _selectedTrack = null;
+        await _playbackSaveQueue;
+        await widget.library.clearPlaybackState();
       }
       await widget.library.remove(track);
       if (mounted) setState(() {});
@@ -417,9 +547,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 if (!compactHeader)
                   Text(
                     _text('LOCAL MEDIA PLAYER', 'YEREL MEDYA OYNATICI'),
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      letterSpacing: 1.1,
-                    ),
+                    style: Theme.of(context).textTheme.labelSmall
+                        ?.copyWith(letterSpacing: 1.1),
                   ),
               ],
             ),

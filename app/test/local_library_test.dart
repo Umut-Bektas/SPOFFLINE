@@ -25,10 +25,16 @@ void main() {
       final savedTrack = library.tracks.single;
       expect(savedTrack.path, isNot(source.path));
       expect(await File(savedTrack.path).readAsBytes(), [1, 2, 3, 4]);
+      await library.savePlaybackState(savedTrack, const Duration(seconds: 42));
 
       final restored = LocalLibrary(preferences, supportDirectory, true);
       await restored.load();
       expect(restored.tracks.single.title, 'song');
+      expect(restored.playbackCheckpoint?.path, savedTrack.path);
+      expect(
+        restored.playbackCheckpoint?.position,
+        const Duration(seconds: 42),
+      );
 
       await restored.remove(restored.tracks.single);
       expect(await File(savedTrack.path).exists(), isFalse);
@@ -44,6 +50,38 @@ void main() {
       throwsFormatException,
     );
   });
+
+  test(
+    'desktop selection keeps the original path and restores play position',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final supportDirectory = await Directory.systemTemp.createTemp();
+      final source = File('${supportDirectory.path}/song.mp3');
+      await source.writeAsBytes([5, 6, 7]);
+      addTearDown(() => supportDirectory.delete(recursive: true));
+
+      final library = LocalLibrary(preferences, supportDirectory, false);
+      final selected = await library.importAndGetTracks([source.path]);
+      expect(selected.single.path, source.path);
+      expect(await source.readAsBytes(), [5, 6, 7]);
+
+      await library.savePlaybackState(
+        selected.single,
+        const Duration(minutes: 1, seconds: 15),
+      );
+      final reopened = LocalLibrary(preferences, supportDirectory, false);
+      await reopened.load();
+
+      expect(reopened.tracks.single.path, source.path);
+      expect(reopened.playbackCheckpoint?.path, source.path);
+      expect(
+        reopened.playbackCheckpoint?.position,
+        const Duration(minutes: 1, seconds: 15),
+      );
+      expect(await source.exists(), isTrue);
+    },
+  );
 
   test(
     'folder scans recurse, filter media, and avoid duplicate paths',

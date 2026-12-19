@@ -1,13 +1,18 @@
 # spoffline MVP
 
-The first prototype is a local-only MP3/MP4 player. Add files from the device,
-play/pause/seek, move through the library queue, and remove entries. Windows
-can also scan a selected folder and its subfolders. The library stays on the
-device; no account or network connection is used.
+The first prototype is a local-only MP3/MP4 player. Select a file to add it to
+the library and start playback immediately. Play/pause/seek, move through the
+library queue, and remove entries. The library remembers the last-played item
+and playback position across app restarts, reopening it paused so playback
+doesn't start unexpectedly. Windows can also scan a selected folder and its
+subfolders. The library stays on the device; no account or network connection
+is used.
 
 On Android, imports are copied to app-private storage so they remain available
 offline. This uses additional storage space. On Windows, the library references
 files in their existing locations and does not move or delete the originals.
+The Android import copy remains in app-private storage; the original file is
+left where it was selected.
 MP3/MP4 codec support depends on the platform.
 
 ## Build
