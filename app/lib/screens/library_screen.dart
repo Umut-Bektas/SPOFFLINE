@@ -248,14 +248,15 @@ class _LibraryScreenState extends State<LibraryScreen>
           break;
         }
       }
-      if (track == null) return;
+      final restoredTrack = track;
+      if (restoredTrack == null) return;
 
-      final available = await File(track.path).exists();
+      final available = await File(restoredTrack.path).exists();
       if (!mounted) return;
       setState(() {
-        _selectedTrack = track;
+        _selectedTrack = restoredTrack;
         if (Platform.isWindows && !widget.settings.useLegacyDesktopLayout) {
-          _desktopMediaKind = track.kind;
+          _desktopMediaKind = restoredTrack.kind;
           _desktopPlaylistId = null;
         }
         _busy = true;
@@ -271,7 +272,7 @@ class _LibraryScreenState extends State<LibraryScreen>
         return;
       }
 
-      await _player.open(Media(track.path), play: false);
+      await _player.open(Media(restoredTrack.path), play: false);
       final duration = _player.state.duration;
       final position =
           duration > Duration.zero && checkpoint.position > duration
