@@ -1,0 +1,31 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0-foundation] - 2026-12-19
+
+### Added
+
+- Initial project specification for a FOSS, accountless, local-first,
+  offline-capable music and video player.
+- Repository README, documentation structure, and ignore rules.
+- Memory bank covering project brief, product context, planned system patterns,
+  open technology context and free API inventory, active context, and milestone
+  progress.
+- Development instructions for target platforms, selective setup, themes,
+  media and audio, offline behavior, integrations, notes, reminders,
+  localization, and security.
+
+### Decisions
+
+- Keep the technology stack open until a documented cross-platform evaluation
+  is completed before implementation or scaffolding.
+- Explicitly exclude and ignore `spotifyclone/`; do not inspect, copy, or reuse
+  it.
+- Require strict sandboxing for imported/user-authored HTML/CSS themes and
+  source-specific handling of API credentials, terms, rate limits, and download
+  permissions.
+
