@@ -1,7 +1,19 @@
 # System Patterns
 
-These are planned patterns, not implemented architecture. Validate them when
-the stack is selected.
+The patterns below describe the planned product. The MVP implementation
+decisions are noted where they differ from the eventual full product.
+
+## Implemented MVP boundaries
+
+- Flutter UI and playback run locally with no account, service calls, or
+  telemetry.
+- `media_kit` handles local MP3 audio and MP4 video on Windows and Android.
+- The library index is stored in app preferences. Windows retains selected
+  source paths; Android copies imported media to app-private storage.
+- Android imports use the system file picker. Windows supports file selection
+  and explicit recursive scanning of a user-selected folder.
+- Imported file names are shown as text; the MVP does not render custom HTML
+  or execute imported content.
 
 ## Pluggable service adapters with fallbacks
 

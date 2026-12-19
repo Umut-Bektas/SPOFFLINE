@@ -7,19 +7,29 @@
   established.
 - [x] Foundation: full product requirements and API inventory recorded.
 - [x] Foundation: implementation explicitly deferred; stack remains open.
-- [ ] Stack evaluation: compare cross-platform choices and record selection
-  plus justification in `techContext.md` before scaffolding.
+- [x] Stack evaluation: selected Flutter/Dart for the Windows and Android MVP;
+  rationale and trade-offs recorded in `techContext.md`.
+- [x] MVP core: local MP3/MP4 library, playback, queue navigation, seeking,
+  Android private-copy storage, and Windows folder scanning implemented.
+- [x] MVP UI: responsive player/library layout and initial English/Turkish
+  interface implemented.
+- [x] Android release APK built locally and APK signature/package metadata
+  verified; the prototype uses debug signing only.
+- [ ] Windows executable bundle workflow configured; validate on its Windows
+  runner.
 - [ ] Architecture: define media, storage, theme sandbox, adapters, packaging,
   and selective-download designs.
-- [ ] Core implementation: local library, MP3/MP4 playback, player controls,
-  and offline/cache behavior.
+- [x] MVP implementation: local library, MP3/MP4 playback, player controls,
+  and offline persistence.
 - [ ] Customization: theme modes, theme packages, wallpaper, visualizers, and
   clock module.
 - [ ] Integrations: free API adapters, metadata/artwork/lyrics, and fallbacks.
 - [ ] User features: notes, per-song notes, scheduled reminders, optional
   desktop presence, and easter eggs.
-- [ ] Platform delivery: selective setup experience, Windows/Linux packaging,
-  Android APK and widgets.
+- [ ] MVP delivery: validate the Windows `.exe` bundle on a Windows runner;
+  Android `.apk` is built.
+- [ ] Later platform delivery: selective setup experience, Linux packaging,
+  and Android widgets.
 - [ ] Localization: Turkish and English initial packs; modular optional
   additional languages.
 - [ ] Verification: tests, accessibility, security review of theme isolation,

@@ -1,15 +1,39 @@
 # Technology Context
 
-## Stack status
+## Selected MVP stack
 
-**Open; no framework, language, or media engine has been selected.**
+- **Application/UI:** Flutter with Dart.
+- **Initial build targets:** Windows desktop (`.exe`) and Android (`.apk`).
+- **Media:** `media_kit` with its video and platform codec bundles for local
+  audio/video playback.
+- **Persistence:** App-local files and preferences; no account or server.
 
-Before any implementation or scaffolding begins, evaluate cross-platform
-options against desktop (Windows/Linux) and Android support, native media and
-audio capabilities, HTML/CSS theme isolation, packaging, setup-time selective
-downloads, accessibility, maintainability, and the project's FOSS/no-tracking
-requirements. Choose the best fit and record the choice and its trade-offs here
-before scaffolding.
+Flutter provides one responsive UI and shared application code for Windows
+and Android, is FOSS, and has established file-picker and local media plugins.
+Its native runners provide the appropriate desktop and mobile packaging path.
+Compared with Electron, Flutter avoids shipping a browser runtime; compared
+with platform-specific implementations, it avoids maintaining two application
+UIs. `media_kit` provides one local playback API backed by native media
+libraries on Windows and Android, including MP3 and MP4 handling. Its trade-offs
+include a larger native payload and codec/build integration that must be
+validated on each release platform. The other trade-offs are the Flutter/Dart
+toolchain, native plugin maintenance, and platform-specific SDKs for release
+builds. Windows release builds require Windows tooling, so they cannot be
+produced on the Linux development host.
+
+This selection is for the MVP and does not imply that every planned integration
+or feature is implemented. The first implementation is limited to accountless
+local media library/playback and the two requested build targets. Remote
+catalogs, theme HTML/CSS authoring, optional-content downloads, and Android
+home-screen widgets remain out of the MVP until their security and platform
+requirements are designed. No untrusted HTML or scripts are needed in this
+initial implementation.
+
+The MVP uses `media_kit` for local MP3 audio and MP4 video playback. Platform
+codec availability still applies. Android imports are copied into app-private
+storage so library entries remain available offline; desktop imports keep
+their source paths. This can consume additional device storage on Android and
+must be clear in the import UX.
 
 Do not treat this inventory as a commitment to a specific integration method.
 Verify each service's current API availability, terms, authentication,
@@ -49,10 +73,8 @@ needed. Never commit secrets.
 | LRCLIB | Synchronized LRC lyrics | Treat lyrics as optional metadata and handle no-match responses. |
 | Last.fm API | Similar artists/tracks, recommendations, optional stats | Free-tier service; optional integration, credential needs and terms to verify. |
 
-## Decisions pending the implementation phase
+## Decisions pending beyond the MVP
 
-- Cross-platform UI/runtime framework and programming language.
-- Audio/video playback engine and platform-native integration boundaries.
 - Sandboxed HTML/CSS implementation and threat model.
 - Local database and media-index strategy.
 - Installer and selective-download mechanism for each platform.

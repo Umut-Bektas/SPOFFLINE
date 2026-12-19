@@ -1,7 +1,7 @@
 # spoffline
 
-**spoffline** is planned as a niche, bloat-free, highly customizable, FOSS
-music and video player built for local-first, offline-capable listening.
+**spoffline** is a niche, bloat-free, highly customizable, FOSS music and video
+player built for local-first, offline-capable listening.
 
 ## Vision and principles
 
@@ -20,8 +20,8 @@ music and video player built for local-first, offline-capable listening.
 - Linux (`.AppImage`, `.deb`)
 - Android (`.apk`), including theme-matching home-screen widgets
 
-The technology stack has not been selected. It will be evaluated and justified
-in `memory-bank/techContext.md` before implementation or scaffolding begins.
+The initial application is being built with Flutter/Dart for Windows and
+Android. See `memory-bank/techContext.md` for the stack decision and MVP scope.
 
 ## Foundation documents
 
@@ -34,9 +34,14 @@ in `memory-bank/techContext.md` before implementation or scaffolding begins.
 - [Active context](memory-bank/activeContext.md)
 - [Progress and milestones](memory-bank/progress.md)
 
-## Project status
+## MVP
 
-This repository currently contains documentation and repository foundations
-only. Application implementation has not started. See
-[memory-bank/progress.md](memory-bank/progress.md) for milestones and
-[INSTRUCTIONS.md](INSTRUCTIONS.md) for the full specification.
+The first prototype focuses on local MP3/MP4 files, offline playback, a
+persistent library, and responsive English/Turkish controls. It does not
+require an account or network connection. Android imports are stored inside the
+app so they remain available offline; Windows uses the selected local files in
+place.
+
+Open `app/` for the application and its build instructions. See
+[memory-bank/progress.md](memory-bank/progress.md) for milestone status and
+[INSTRUCTIONS.md](INSTRUCTIONS.md) for the complete product specification.

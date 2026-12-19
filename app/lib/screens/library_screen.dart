@@ -1,0 +1,555 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
+import 'package:spoffline/models/media_track.dart';
+import 'package:spoffline/services/local_library.dart';
+
+class LibraryScreen extends StatefulWidget {
+  const LibraryScreen({required this.library, super.key});
+
+  final LocalLibrary library;
+
+  @override
+  State<LibraryScreen> createState() => _LibraryScreenState();
+}
+
+class _LibraryScreenState extends State<LibraryScreen> {
+  late final Player _player = Player();
+  late final VideoController _videoController = VideoController(_player);
+  late final StreamSubscription<bool> _completionSubscription;
+  late final StreamSubscription<String> _errorSubscription;
+
+  MediaTrack? _selectedTrack;
+  bool _busy = false;
+  bool _libraryBusy = false;
+  bool _isTurkish =
+      WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'tr';
+
+  String _text(String english, String turkish) =>
+      _isTurkish ? turkish : english;
+
+  @override
+  void initState() {
+    super.initState();
+    _completionSubscription = _player.stream.completed.listen((completed) {
+      if (completed && mounted) {
+        _playNext();
+      }
+    });
+    _errorSubscription = _player.stream.error.listen((error) {
+      if (mounted) {
+        _showMessage(_text('Playback error: $error', 'Oynatma hatası: $error'));
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    unawaited(_completionSubscription.cancel());
+    unawaited(_errorSubscription.cancel());
+    unawaited(_player.dispose());
+    super.dispose();
+  }
+
+  Future<void> _addFiles() async {
+    if (_libraryBusy) return;
+    setState(() => _libraryBusy = true);
+    try {
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['mp3', 'mp4'],
+      );
+      if (files.isEmpty || !mounted) return;
+
+      final paths = files.map((file) {
+        final filePath = file.path;
+        if (filePath == null) {
+          throw const FileSystemException(
+            'Could not access the selected file.',
+          );
+        }
+        return filePath;
+      });
+      final added = await widget.library.importPaths(paths);
+      if (!mounted) return;
+      setState(() {});
+      _showMessage(
+        added == 0
+            ? _text(
+                'Those files are already in your library.',
+                'Bu dosyalar zaten kitaplığınızda.',
+              )
+            : _text('$added file(s) added.', '$added dosya eklendi.'),
+      );
+    } catch (error) {
+      if (mounted) {
+        _showMessage(
+          _text('Import failed: $error', 'İçe aktarma başarısız: $error'),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _libraryBusy = false);
+    }
+  }
+
+  Future<void> _scanFolder() async {
+    if (_libraryBusy) return;
+    setState(() => _libraryBusy = true);
+    try {
+      final directory = await FilePicker.pickDirectory();
+      if (directory == null || !mounted) return;
+
+      final added = await widget.library.scanDirectory(directory.toFilePath());
+      if (!mounted) return;
+      setState(() {});
+      _showMessage(
+        added == 0
+            ? _text(
+                'No new MP3 or MP4 files found.',
+                'Yeni MP3 veya MP4 dosyası bulunamadı.',
+              )
+            : _text('$added file(s) added.', '$added dosya eklendi.'),
+      );
+    } catch (error) {
+      if (mounted) {
+        _showMessage(
+          _text(
+            'Folder scan failed: $error',
+            'Klasör taraması başarısız: $error',
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _libraryBusy = false);
+    }
+  }
+
+  Future<void> _playTrack(MediaTrack track) async {
+    final available = await File(track.path).exists();
+    if (!mounted) return;
+    if (!available) {
+      _showMessage(
+        _text(
+          'This file is no longer available.',
+          'Bu dosyaya artık erişilemiyor.',
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      _selectedTrack = track;
+      _busy = true;
+    });
+    try {
+      await _player.open(Media(track.path));
+    } catch (error) {
+      if (mounted) {
+        _showMessage(
+          _text('Playback failed: $error', 'Oynatma başarısız: $error'),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _playNext() async {
+    final tracks = widget.library.tracks;
+    final selectedTrack = _selectedTrack;
+    if (selectedTrack == null) return;
+    final currentIndex = tracks.indexOf(selectedTrack);
+    if (currentIndex >= 0 && currentIndex + 1 < tracks.length) {
+      await _playTrack(tracks[currentIndex + 1]);
+    }
+  }
+
+  Future<void> _playPrevious() async {
+    final tracks = widget.library.tracks;
+    final selectedTrack = _selectedTrack;
+    if (selectedTrack == null) return;
+    final currentIndex = tracks.indexOf(selectedTrack);
+    if (currentIndex > 0) {
+      await _playTrack(tracks[currentIndex - 1]);
+    }
+  }
+
+  Future<void> _removeTrack(MediaTrack track) async {
+    try {
+      if (_selectedTrack == track) {
+        await _player.stop();
+        _selectedTrack = null;
+      }
+      await widget.library.remove(track);
+      if (mounted) setState(() {});
+    } catch (error) {
+      if (mounted) {
+        _showMessage(
+          _text('Could not remove file: $error', 'Dosya kaldırılamadı: $error'),
+        );
+        setState(() {});
+      }
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+    final playerCard = _buildPlayerCard();
+    final libraryPanel = _buildLibraryPanel();
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('spoffline'),
+        actions: [
+          TextButton(
+            onPressed: () => setState(() => _isTurkish = !_isTurkish),
+            child: Text(_isTurkish ? 'TR' : 'EN'),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1200),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: wide
+                ? SingleChildScrollView(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(flex: 5, child: playerCard),
+                        const SizedBox(width: 16),
+                        Expanded(flex: 6, child: libraryPanel),
+                      ],
+                    ),
+                  )
+                : SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        playerCard,
+                        const SizedBox(height: 20),
+                        libraryPanel,
+                      ],
+                    ),
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPlayerCard() {
+    final track = _selectedTrack;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              _text('Now playing', 'Şimdi çalıyor'),
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 12),
+            AspectRatio(
+              aspectRatio: 16 / 9,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: track?.kind == MediaKind.video
+                    ? Video(controller: _videoController)
+                    : ColoredBox(
+                        color: Theme.of(context)
+                            .colorScheme
+                            .surfaceContainerHighest,
+                        child: Center(
+                          child: Icon(
+                            track == null
+                                ? Icons.library_music_outlined
+                                : Icons.graphic_eq,
+                            size: 64,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                        ),
+                      ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              track?.title ??
+                  _text(
+                    'Choose a local file to begin',
+                    'Başlamak için yerel bir dosya seçin',
+                  ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleLarge,
+              textAlign: TextAlign.center,
+            ),
+            if (track != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                track.extension,
+                style: Theme.of(context).textTheme.bodySmall,
+                textAlign: TextAlign.center,
+              ),
+            ],
+            const SizedBox(height: 12),
+            _buildSeekBar(),
+            _buildVolumeControl(),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IconButton(
+                  tooltip: _text('Previous', 'Önceki'),
+                  onPressed: _selectedTrack == null ? null : _playPrevious,
+                  icon: const Icon(Icons.skip_previous_rounded),
+                ),
+                StreamBuilder<bool>(
+                  stream: _player.stream.playing,
+                  initialData: false,
+                  builder: (context, snapshot) {
+                    final playing = snapshot.data ?? false;
+                    return FilledButton.tonal(
+                      onPressed: track == null || _busy
+                          ? null
+                          : () => _player.playOrPause(),
+                      child: _busy
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Icon(
+                              playing
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
+                              size: 28,
+                            ),
+                    );
+                  },
+                ),
+                IconButton(
+                  tooltip: _text('Next', 'Sonraki'),
+                  onPressed: _selectedTrack == null ? null : _playNext,
+                  icon: const Icon(Icons.skip_next_rounded),
+                ),
+              ],
+            ),
+            if (Platform.isAndroid) ...[
+              const SizedBox(height: 8),
+              Text(
+                _text(
+                  'Imported files are copied into app storage and remain available offline.',
+                  'İçe aktarılan dosyalar uygulama alanına kopyalanır ve çevrimdışı kullanılabilir.',
+                ),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSeekBar() {
+    return StreamBuilder<Duration>(
+      stream: _player.stream.position,
+      initialData: Duration.zero,
+      builder: (context, positionSnapshot) {
+        return StreamBuilder<Duration>(
+          stream: _player.stream.duration,
+          initialData: Duration.zero,
+          builder: (context, durationSnapshot) {
+            final position = positionSnapshot.data ?? Duration.zero;
+            final duration = durationSnapshot.data ?? Duration.zero;
+            final max = duration.inMilliseconds.toDouble();
+            final value = position.inMilliseconds
+                .toDouble()
+                .clamp(0, max > 0 ? max : 1)
+                .toDouble();
+
+            return Column(
+              children: [
+                Slider(
+                  value: value,
+                  max: max > 0 ? max : 1,
+                  onChanged: _selectedTrack == null || max == 0
+                      ? null
+                      : (value) =>
+                            _player.seek(Duration(milliseconds: value.round())),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(_formatDuration(position)),
+                      Text(_formatDuration(duration)),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildVolumeControl() {
+    return StreamBuilder<double>(
+      stream: _player.stream.volume,
+      initialData: 100,
+      builder: (context, snapshot) {
+        final volume = (snapshot.data ?? 100).clamp(0, 100).toDouble();
+        return Row(
+          children: [
+            const Icon(Icons.volume_down_outlined, size: 20),
+            Expanded(
+              child: Slider(
+                value: volume,
+                max: 100,
+                onChanged: (value) => _player.setVolume(value),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildLibraryPanel() {
+    final tracks = widget.library.tracks;
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _text('Your library', 'Kitaplığınız'),
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                IconButton.filledTonal(
+                  tooltip: _text(
+                    'Add MP3 or MP4 files',
+                    'MP3 veya MP4 dosyaları ekle',
+                  ),
+                  onPressed: _libraryBusy ? null : _addFiles,
+                  icon: _libraryBusy
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.add),
+                ),
+                if (Platform.isWindows) ...[
+                  const SizedBox(width: 8),
+                  IconButton.filledTonal(
+                    tooltip: _text('Scan a folder', 'Klasör tara'),
+                    onPressed: _libraryBusy ? null : _scanFolder,
+                    icon: const Icon(Icons.folder_open),
+                  ),
+                ],
+              ],
+            ),
+            if (tracks.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  vertical: 36,
+                  horizontal: 12,
+                ),
+                child: Column(
+                  children: [
+                    const Icon(Icons.queue_music, size: 38),
+                    const SizedBox(height: 8),
+                    Text(
+                      _text('Your library is empty.', 'Kitaplığınız boş.'),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      _text(
+                        'Add local MP3 audio or MP4 video.',
+                        'Yerel MP3 ses veya MP4 video ekleyin.',
+                      ),
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      onPressed: _libraryBusy ? null : _addFiles,
+                      icon: const Icon(Icons.add),
+                      label: Text(_text('Add media', 'Medya ekle')),
+                    ),
+                  ],
+                ),
+              )
+            else if (wide)
+              SizedBox(
+                height: 460,
+                child: ListView(children: tracks.map(_buildTrackTile).toList()),
+              )
+            else
+              ...tracks.map(_buildTrackTile),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTrackTile(MediaTrack track) {
+    final available = File(track.path).existsSync();
+    final selected = track == _selectedTrack;
+    return ListTile(
+      selected: selected,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+      leading: Icon(
+        track.kind == MediaKind.audio ? Icons.music_note : Icons.movie_outlined,
+      ),
+      title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text(
+        available
+            ? track.extension
+            : _text('File unavailable', 'Dosya kullanılamıyor'),
+      ),
+      onTap: () => _playTrack(track),
+      trailing: IconButton(
+        tooltip: _text('Remove from library', 'Kitaplıktan kaldır'),
+        onPressed: () => _removeTrack(track),
+        icon: const Icon(Icons.close),
+      ),
+    );
+  }
+
+  String _formatDuration(Duration duration) {
+    final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
+    final hours = duration.inHours;
+    return hours > 0 ? '$hours:$minutes:$seconds' : '$minutes:$seconds';
+  }
+}

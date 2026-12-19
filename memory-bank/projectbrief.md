@@ -4,8 +4,8 @@
 
 - **Name:** spoffline
 - **Type:** FOSS, offline-capable music and video player
-- **Stage:** Documentation and repository foundation; implementation has not
-  begun.
+- **Stage:** Initial Windows/Android MVP implemented; platform release builds
+  are configured and awaiting platform runners.
 
 ## Vision
 

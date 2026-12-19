@@ -2,9 +2,12 @@
 
 ## Current phase
 
-**Foundation and specification.** Repository documentation and ignore rules
-are being established. No application code or scaffolding is authorized in
-this phase.
+**MVP delivery.** The Flutter/Dart app has local MP3/MP4 import and playback,
+a persistent offline library, and responsive English/Turkish UI. The Android
+APK has been built and verified locally. Windows executable packaging is
+configured on a Windows CI runner and cannot be built on this Linux host.
+Remote APIs and other nonessential planned features are not part of this
+prototype.
 
 ## Confirmed decisions
 
@@ -16,16 +19,13 @@ this phase.
 - Optional themes, extra language packs, and modules must be selectable during
   setup.
 - Theme customization has easy color-builder and sandboxed HTML/CSS modes.
-- The listed free service/API inventory is in
-  [techContext.md](techContext.md); integrations must be pluggable and respect
-  credentials, rate limits, terms, and licensing.
+- Flutter/Dart is selected for the MVP; see [techContext.md](techContext.md)
+  for justification and trade-offs.
 - **Ignore `spotifyclone/` completely. Do not read, copy, or reuse anything
   from it. Keep it explicitly ignored.**
 
-## Next phase
-
-Before scaffolding or writing application code, compare cross-platform stack
-options and document the chosen stack and justification in
-`memory-bank/techContext.md`. Then proceed to architecture and implementation
-planning against [INSTRUCTIONS.md](../INSTRUCTIONS.md).
+The full product specification remains in [INSTRUCTIONS.md](../INSTRUCTIONS.md).
+Planned service integrations, sandboxed HTML/CSS themes, selective optional
+content, and Android widgets require separate design and are outside the
+current MVP.
 
