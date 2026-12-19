@@ -43,15 +43,20 @@ app so they remain available offline; Windows uses the selected local files in
 place. Language and light/dark theme are available under Options. On startup,
 the app checks GitHub Releases for an update, and users can check again from
 Options. The Easy theme builder offers editable primary, accent, and background
-colors using HEX values and RGB sliders. Language and theme settings persist
-locally. Update checks need internet access but do not block local playback;
-Android downloads the official APK and asks the user to approve installation.
+colors using HEX values, RGB sliders, or direct RGB channel entry. Language and
+theme settings persist locally. The Windows app has a unified library workspace
+with collapsible music/video playlist navigation, custom playlist artwork, and
+editable track names. The classic desktop layout remains available in Options.
+Update checks need internet access but do not block local playback; Android
+downloads the official APK and asks the user to approve installation.
 
 ## Downloads
 
 Latest successful test builds are listed on the
 [Build Windows and Android workflow page](https://github.com/Umut-Bektas/SPOFFLINE/actions/workflows/build.yml).
-Open the newest successful `main` run and download the versioned artifact:
+Open the newest successful `main` run and download the versioned Windows
+artifact. Android APKs are built for pull requests, manual runs, and version
+release tags, not ordinary branch pushes:
 
 - `spoffline-windows-installer-v<version>-build-<run>`: extract the ZIP and run
   the setup executable.

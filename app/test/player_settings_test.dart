@@ -15,6 +15,8 @@ void main() {
       primaryColor: const Color(0xFFCC3366),
       accentColor: const Color(0xFF3366CC),
       backgroundColor: const Color(0xFFFFF0E0),
+      useLegacyDesktopLayout: true,
+      tintLogoWithTheme: true,
     );
 
     await settings.save();
@@ -25,6 +27,8 @@ void main() {
     expect(loaded.primaryColor, settings.primaryColor);
     expect(loaded.accentColor, settings.accentColor);
     expect(loaded.backgroundColor, settings.backgroundColor);
+    expect(loaded.useLegacyDesktopLayout, isTrue);
+    expect(loaded.tintLogoWithTheme, isTrue);
   });
 
   test(

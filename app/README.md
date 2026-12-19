@@ -34,7 +34,11 @@ Flutter's debug signing configuration when built locally. Locally built APKs
 cannot update the persistently signed APKs produced by CI.
 Language, light/dark mode, and the editable three-color theme are stored on the
 device. Open Options to set primary, accent, and background colors with HEX
-values or RGB sliders, or to manually check for an update. On Android, the app
+values, RGB sliders, or direct RGB channel entry, or to manually check for an
+update. Windows also has a unified library layout with collapsible music and
+video playlist navigation, custom playlist images, editable playlist and song
+names, and a switch back to the classic layout. Android keeps its existing
+responsive library layout. On Android, the app
 opens the official APK download and the user approves the installation.
 
 Windows installer (requires Windows, the Visual Studio C++ desktop workload,
@@ -54,12 +58,14 @@ shortcut, and offers an optional desktop shortcut. The installed files can be
 removed using Windows' installed-apps settings.
 
 The installer is not code-signed, so Windows SmartScreen may show a warning
-for testers. The GitHub Actions workflow builds and uploads installers on
-pushes, pull requests, and manual runs. Android APK artifacts are created only
-when the persistent signing key is configured; this is required for subsequent
-APK builds to install as updates instead of being rejected as a different app.
-Artifact names include the app version and workflow run number, for example
-`spoffline-windows-installer-v1.1.0-build-10`.
+for testers. The GitHub Actions workflow builds and uploads the Windows
+installer on branch pushes, pull requests, and manual runs. Android APKs are
+built only for pull requests, manual runs, and version tags when the persistent
+signing key is configured; normal Windows-only branch pushes do not create an
+APK. The persistent key is required for subsequent APK builds to install as
+updates instead of being rejected as a different app. Artifact names include
+the app version and workflow run number, for example
+`spoffline-windows-installer-v1.2.0-build-<run>`.
 
 ## Publishing updates
 
@@ -67,7 +73,7 @@ The app checks the latest GitHub release at startup and from Options. This
 contacts GitHub and requires internet access; no library or playback data is
 sent, and an unavailable connection does not prevent local playback. To publish
 an update, bump the app version in `pubspec.yaml`, push a
-matching `v<version>` tag (for example, `v1.1.0`), and let the release workflow
+matching `v<version>` tag (for example, `v1.2.0`), and let the release workflow
 build and attach `spoffline-windows-setup.exe` and `spoffline-android.apk`.
 
 Before building downloadable Android APKs or publishing Android updates,

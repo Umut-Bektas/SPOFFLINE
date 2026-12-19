@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Windows unified library workspace with collapsible playlist navigation,
+  separate audio/video playlists, custom playlist artwork, and editable song
+  and playlist names.
+- Windows classic-layout toggle, optional theme-tinted logo, and direct RGB
+  channel entry alongside the existing color sliders.
+- Persistent playlist metadata and track membership, plus Windows-only build
+  publishing on branch pushes so Android APK artifacts are not rebuilt.
 - Flutter MVP for accountless local MP3/MP4 playback on Windows and Android.
 - Persistent library with queue navigation, seeking, file removal, and Windows
   folder scanning; Android imports are copied to app-private storage.

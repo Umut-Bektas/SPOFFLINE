@@ -83,6 +83,44 @@ void main() {
     },
   );
 
+  test('playlists and renamed media persist across restarts', () async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final supportDirectory = await Directory.systemTemp.createTemp();
+    final source = File('${supportDirectory.path}/song.mp3');
+    final icon = File('${supportDirectory.path}/cover.png');
+    await source.writeAsBytes([1, 2, 3]);
+    await icon.writeAsBytes([4, 5, 6]);
+    addTearDown(() => supportDirectory.delete(recursive: true));
+
+    final library = LocalLibrary(preferences, supportDirectory, false);
+    final track = (await library.importAndGetTracks([source.path])).single;
+    final playlist = await library.createPlaylist(
+      name: '  Favorites  ',
+      kind: MediaKind.audio,
+    );
+    await library.addTrackToPlaylist(playlist.id, track);
+    await library.renamePlaylist(playlist.id, 'Morning mix');
+    await library.renameTrack(track, 'Morning light');
+    await library.setPlaylistIconFromPath(playlist.id, icon.path);
+
+    final restored = LocalLibrary(preferences, supportDirectory, false);
+    await restored.load();
+    expect(restored.playlists.single.name, 'Morning mix');
+    expect(restored.playlists.single.kind, MediaKind.audio);
+    expect(restored.playlists.single.trackPaths, [source.path]);
+    expect(
+      await File(restored.playlists.single.iconPath!).readAsBytes(),
+      [4, 5, 6],
+    );
+    expect(restored.tracks.single.title, 'Morning light');
+
+    await restored.remove(restored.tracks.single);
+    expect(restored.playlists.single.trackPaths, isEmpty);
+    await restored.deletePlaylist(playlist.id);
+    expect(restored.playlists, isEmpty);
+  });
+
   test(
     'folder scans recurse, filter media, and avoid duplicate paths',
     () async {

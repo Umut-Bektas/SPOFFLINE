@@ -8,6 +8,8 @@ class PlayerSettings {
     required this.primaryColor,
     required this.accentColor,
     required this.backgroundColor,
+    this.useLegacyDesktopLayout = false,
+    this.tintLogoWithTheme = false,
   });
 
   static const _languageKey = 'settings.isTurkish';
@@ -15,12 +17,16 @@ class PlayerSettings {
   static const _primaryColorKey = 'theme.primaryColor';
   static const _accentColorKey = 'theme.accentColor';
   static const _backgroundColorKey = 'theme.backgroundColor';
+  static const _legacyDesktopLayoutKey = 'settings.legacyDesktopLayout';
+  static const _tintLogoWithThemeKey = 'settings.tintLogoWithTheme';
 
   final bool isTurkish;
   final ThemeMode themeMode;
   final Color primaryColor;
   final Color accentColor;
   final Color backgroundColor;
+  final bool useLegacyDesktopLayout;
+  final bool tintLogoWithTheme;
 
   bool get isDark => themeMode == ThemeMode.dark;
 
@@ -68,6 +74,9 @@ class PlayerSettings {
         preferences.getInt(_backgroundColorKey) ??
             defaults.backgroundColor.toARGB32(),
       ),
+      useLegacyDesktopLayout:
+          preferences.getBool(_legacyDesktopLayoutKey) ?? false,
+      tintLogoWithTheme: preferences.getBool(_tintLogoWithThemeKey) ?? false,
     );
   }
 
@@ -77,6 +86,8 @@ class PlayerSettings {
     Color? primaryColor,
     Color? accentColor,
     Color? backgroundColor,
+    bool? useLegacyDesktopLayout,
+    bool? tintLogoWithTheme,
   }) {
     final updatedThemeMode = themeMode ?? this.themeMode;
     final useUpdatedDefaults =
@@ -104,6 +115,9 @@ class PlayerSettings {
           (useUpdatedDefaults
               ? defaults.backgroundColor
               : this.backgroundColor),
+      useLegacyDesktopLayout:
+          useLegacyDesktopLayout ?? this.useLegacyDesktopLayout,
+      tintLogoWithTheme: tintLogoWithTheme ?? this.tintLogoWithTheme,
     );
   }
 
@@ -115,6 +129,11 @@ class PlayerSettings {
       preferences.setInt(_primaryColorKey, primaryColor.toARGB32()),
       preferences.setInt(_accentColorKey, accentColor.toARGB32()),
       preferences.setInt(_backgroundColorKey, backgroundColor.toARGB32()),
+      preferences.setBool(
+        _legacyDesktopLayoutKey,
+        useLegacyDesktopLayout,
+      ),
+      preferences.setBool(_tintLogoWithThemeKey, tintLogoWithTheme),
     ]);
     if (saved.any((success) => !success)) {
       throw StateError('The player settings could not be saved.');

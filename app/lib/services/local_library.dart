@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:spoffline/models/media_playlist.dart';
 import 'package:spoffline/models/media_track.dart';
 
 class LocalLibrary {
@@ -11,13 +12,16 @@ class LocalLibrary {
 
   static const _storageKey = 'library.tracks';
   static const _playbackKey = 'playback.last';
+  static const _playlistsKey = 'library.playlists';
 
   final SharedPreferences _preferences;
   final Directory _supportDirectory;
   final bool _isAndroid;
   final List<MediaTrack> _tracks = [];
+  final List<MediaPlaylist> _playlists = [];
 
   List<MediaTrack> get tracks => List.unmodifiable(_tracks);
+  List<MediaPlaylist> get playlists => List.unmodifiable(_playlists);
 
   PlaybackCheckpoint? get playbackCheckpoint {
     final serialized = _preferences.getString(_playbackKey);
@@ -48,16 +52,31 @@ class LocalLibrary {
 
   Future<void> load() async {
     final serialized = _preferences.getString(_storageKey);
-    if (serialized == null) return;
+    if (serialized != null) {
+      final decoded = jsonDecode(serialized);
+      if (decoded is! List) {
+        throw const FormatException(
+          'The saved library has an invalid format.',
+        );
+      }
 
-    final decoded = jsonDecode(serialized);
-    if (decoded is! List) {
-      throw const FormatException('The saved library has an invalid format.');
+      _tracks
+        ..clear()
+        ..addAll(decoded.map(MediaTrack.fromJson));
     }
 
-    _tracks
+    final serializedPlaylists = _preferences.getString(_playlistsKey);
+    if (serializedPlaylists == null) return;
+    final decodedPlaylists = jsonDecode(serializedPlaylists);
+    if (decodedPlaylists is! List) {
+      throw const FormatException(
+        'The saved playlists have an invalid format.',
+      );
+    }
+
+    _playlists
       ..clear()
-      ..addAll(decoded.map(MediaTrack.fromJson));
+      ..addAll(decodedPlaylists.map(MediaPlaylist.fromJson));
   }
 
   Future<int> importPaths(Iterable<String> paths) => _addPaths(paths);
@@ -85,6 +104,174 @@ class LocalLibrary {
     if (!removed) {
       throw StateError('The saved playback state could not be cleared.');
     }
+  }
+
+  Future<MediaPlaylist> createPlaylist({
+    required String name,
+    required MediaKind kind,
+  }) async {
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty) {
+      throw ArgumentError.value(name, 'name', 'Playlist name cannot be empty.');
+    }
+    var id = DateTime.now().microsecondsSinceEpoch.toString();
+    while (_playlists.any((playlist) => playlist.id == id)) {
+      id = (int.parse(id) + 1).toString();
+    }
+    final playlist = MediaPlaylist(
+      id: id,
+      name: trimmedName,
+      kind: kind,
+      trackPaths: const [],
+    );
+    _playlists.add(playlist);
+    try {
+      await _savePlaylists();
+    } catch (_) {
+      _playlists.remove(playlist);
+      rethrow;
+    }
+    return playlist;
+  }
+
+  Future<void> renamePlaylist(String playlistId, String name) async {
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty) {
+      throw ArgumentError.value(name, 'name', 'Playlist name cannot be empty.');
+    }
+    final index = _playlists.indexWhere(
+      (playlist) => playlist.id == playlistId,
+    );
+    if (index < 0) throw StateError('The playlist no longer exists.');
+    final previous = _playlists[index];
+    _playlists[index] = previous.copyWith(name: trimmedName);
+    try {
+      await _savePlaylists();
+    } catch (_) {
+      _playlists[index] = previous;
+      rethrow;
+    }
+  }
+
+  Future<void> deletePlaylist(String playlistId) async {
+    final index = _playlists.indexWhere(
+      (playlist) => playlist.id == playlistId,
+    );
+    if (index < 0) return;
+    final playlist = _playlists.removeAt(index);
+    try {
+      await _savePlaylists();
+    } catch (_) {
+      _playlists.insert(index, playlist);
+      rethrow;
+    }
+    await _deleteManagedIcon(playlist.iconPath);
+  }
+
+  Future<void> addTrackToPlaylist(String playlistId, MediaTrack track) async {
+    final index = _playlists.indexWhere(
+      (playlist) => playlist.id == playlistId,
+    );
+    if (index < 0) throw StateError('The playlist no longer exists.');
+    final playlist = _playlists[index];
+    if (playlist.kind != track.kind) {
+      throw ArgumentError('The media type does not match the playlist.');
+    }
+    if (!_tracks.any((item) => item.path == track.path)) {
+      throw ArgumentError('The media file is not in the library.');
+    }
+    if (playlist.trackPaths.contains(track.path)) return;
+    _playlists[index] = playlist.copyWith(
+      trackPaths: [...playlist.trackPaths, track.path],
+    );
+    try {
+      await _savePlaylists();
+    } catch (_) {
+      _playlists[index] = playlist;
+      rethrow;
+    }
+  }
+
+  Future<void> removeTrackFromPlaylist(
+    String playlistId,
+    String trackPath,
+  ) async {
+    final index = _playlists.indexWhere(
+      (playlist) => playlist.id == playlistId,
+    );
+    if (index < 0) throw StateError('The playlist no longer exists.');
+    final playlist = _playlists[index];
+    _playlists[index] = playlist.copyWith(
+      trackPaths: playlist.trackPaths
+          .where((path) => path != trackPath)
+          .toList(),
+    );
+    try {
+      await _savePlaylists();
+    } catch (_) {
+      _playlists[index] = playlist;
+      rethrow;
+    }
+  }
+
+  Future<MediaTrack> renameTrack(MediaTrack track, String title) async {
+    final trimmedTitle = title.trim();
+    if (trimmedTitle.isEmpty) {
+      throw ArgumentError.value(title, 'title', 'Track name cannot be empty.');
+    }
+    final index = _tracks.indexWhere((item) => item.path == track.path);
+    if (index < 0) throw StateError('The media file is no longer in library.');
+    final previous = _tracks[index];
+    final renamed = previous.copyWith(title: trimmedTitle);
+    _tracks[index] = renamed;
+    try {
+      await _save();
+    } catch (_) {
+      _tracks[index] = previous;
+      rethrow;
+    }
+    return renamed;
+  }
+
+  Future<void> setPlaylistIconFromPath(
+    String playlistId,
+    String sourcePath,
+  ) async {
+    final extension = p.extension(sourcePath).toLowerCase();
+    if (!const {'.png', '.jpg', '.jpeg', '.gif', '.webp'}.contains(extension)) {
+      throw FormatException('Unsupported playlist image type: $extension');
+    }
+    final source = File(sourcePath);
+    if (!await source.exists()) {
+      throw FileSystemException(
+        'The selected image is unavailable.',
+        sourcePath,
+      );
+    }
+    final index = _playlists.indexWhere(
+      (playlist) => playlist.id == playlistId,
+    );
+    if (index < 0) throw StateError('The playlist no longer exists.');
+
+    final iconDirectory = Directory(
+      p.join(_supportDirectory.path, 'playlist-icons'),
+    );
+    await iconDirectory.create(recursive: true);
+    final iconPath = p.join(
+      iconDirectory.path,
+      '${playlistId}_${DateTime.now().microsecondsSinceEpoch}$extension',
+    );
+    await source.copy(iconPath);
+    final previous = _playlists[index];
+    _playlists[index] = previous.copyWith(iconPath: iconPath);
+    try {
+      await _savePlaylists();
+    } catch (_) {
+      _playlists[index] = previous;
+      await File(iconPath).delete();
+      rethrow;
+    }
+    await _deleteManagedIcon(previous.iconPath);
   }
 
   Future<int> scanDirectory(String directoryPath) async {
@@ -179,10 +366,27 @@ class LocalLibrary {
     if (index < 0) return;
 
     _tracks.removeAt(index);
+    final previousPlaylists = List<MediaPlaylist>.of(_playlists);
+    for (var playlistIndex = 0;
+        playlistIndex < _playlists.length;
+        playlistIndex++) {
+      final playlist = _playlists[playlistIndex];
+      if (playlist.trackPaths.contains(track.path)) {
+        _playlists[playlistIndex] = playlist.copyWith(
+          trackPaths: playlist.trackPaths
+              .where((path) => path != track.path)
+              .toList(),
+        );
+      }
+    }
     try {
       await _save();
+      await _savePlaylists();
     } catch (_) {
       _tracks.insert(index, track);
+      _playlists
+        ..clear()
+        ..addAll(previousPlaylists);
       rethrow;
     }
 
@@ -201,6 +405,24 @@ class LocalLibrary {
     if (!saved) {
       throw StateError('The local library could not be saved.');
     }
+  }
+
+  Future<void> _savePlaylists() async {
+    final saved = await _preferences.setString(
+      _playlistsKey,
+      jsonEncode(_playlists.map((playlist) => playlist.toJson()).toList()),
+    );
+    if (!saved) {
+      throw StateError('The playlists could not be saved.');
+    }
+  }
+
+  Future<void> _deleteManagedIcon(String? iconPath) async {
+    if (iconPath == null) return;
+    final iconDirectory = p.join(_supportDirectory.path, 'playlist-icons');
+    if (!p.isWithin(iconDirectory, iconPath)) return;
+    final file = File(iconPath);
+    if (await file.exists()) await file.delete();
   }
 
   bool _isSupported(String filePath) {

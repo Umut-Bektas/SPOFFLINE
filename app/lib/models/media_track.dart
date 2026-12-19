@@ -15,6 +15,9 @@ class MediaTrack {
 
   String get extension => p.extension(path).replaceFirst('.', '').toUpperCase();
 
+  MediaTrack copyWith({String? title}) =>
+      MediaTrack(title: title ?? this.title, path: path, kind: kind);
+
   Map<String, Object> toJson() => {
     'title': title,
     'path': path,

@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:spoffline/models/media_playlist.dart';
 import 'package:spoffline/models/media_track.dart';
 import 'package:spoffline/services/local_library.dart';
 import 'package:spoffline/services/player_settings.dart';
@@ -41,6 +43,9 @@ class _LibraryScreenState extends State<LibraryScreen>
   bool _busy = false;
   bool _libraryBusy = false;
   bool _checkingForUpdates = false;
+  bool _desktopSidebarExpanded = true;
+  MediaKind _desktopMediaKind = MediaKind.audio;
+  String? _desktopPlaylistId;
   Duration _lastQueuedPosition = Duration.zero;
   Future<void> _playbackSaveQueue = Future<void>.value();
 
@@ -204,6 +209,12 @@ class _LibraryScreenState extends State<LibraryScreen>
     }
     setState(() {
       _selectedTrack = track;
+      if (Platform.isWindows && !widget.settings.useLegacyDesktopLayout) {
+        _desktopMediaKind = track.kind;
+        if (_desktopPlaylist(_desktopPlaylistId)?.kind != track.kind) {
+          _desktopPlaylistId = null;
+        }
+      }
       _busy = true;
     });
     _lastQueuedPosition = Duration.zero;
@@ -243,6 +254,10 @@ class _LibraryScreenState extends State<LibraryScreen>
       if (!mounted) return;
       setState(() {
         _selectedTrack = track;
+        if (Platform.isWindows && !widget.settings.useLegacyDesktopLayout) {
+          _desktopMediaKind = track.kind;
+          _desktopPlaylistId = null;
+        }
         _busy = true;
       });
       if (!available) {
@@ -307,7 +322,7 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 
   Future<void> _playNext() async {
-    final tracks = widget.library.tracks;
+    final tracks = _playbackQueue;
     final selectedTrack = _selectedTrack;
     if (selectedTrack == null) return;
     final currentIndex = tracks.indexOf(selectedTrack);
@@ -317,7 +332,7 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 
   Future<void> _playPrevious() async {
-    final tracks = widget.library.tracks;
+    final tracks = _playbackQueue;
     final selectedTrack = _selectedTrack;
     if (selectedTrack == null) return;
     final currentIndex = tracks.indexOf(selectedTrack);
@@ -364,6 +379,48 @@ class _LibraryScreenState extends State<LibraryScreen>
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (Platform.isWindows) ...[
+                Text(
+                  _text('Desktop layout', 'Masaüstü düzeni'),
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 8),
+                SegmentedButton<bool>(
+                  segments: [
+                    ButtonSegment(
+                      value: false,
+                      icon: const Icon(Icons.dashboard_outlined),
+                      label: Text(_text('Unified', 'Birleşik')),
+                    ),
+                    ButtonSegment(
+                      value: true,
+                      icon: const Icon(Icons.view_sidebar_outlined),
+                      label: Text(_text('Classic', 'Klasik')),
+                    ),
+                  ],
+                  selected: {settings.useLegacyDesktopLayout},
+                  onSelectionChanged: (selection) {
+                    setDialogState(
+                      () => settings = settings.copyWith(
+                        useLegacyDesktopLayout: selection.first,
+                      ),
+                    );
+                  },
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(_text('Tint app logo', 'Uygulama logosunu boya')),
+                  value: settings.tintLogoWithTheme,
+                  onChanged: (value) {
+                    setDialogState(
+                      () => settings = settings.copyWith(
+                        tintLogoWithTheme: value,
+                      ),
+                    );
+                  },
+                ),
+                const Divider(),
+              ],
               Text(
                 _text('Language', 'Dil'),
                 style: Theme.of(context).textTheme.titleSmall,
@@ -421,8 +478,12 @@ class _LibraryScreenState extends State<LibraryScreen>
               const SizedBox(height: 4),
               Text(
                 _text(
-                  'Choose HEX colors or adjust RGB sliders.',
-                  'HEX renkleri seçin veya RGB kaydırıcılarını ayarlayın.',
+                  Platform.isWindows
+                      ? 'Choose HEX colors, use RGB sliders, or enter RGB values.'
+                      : 'Choose HEX colors or adjust RGB sliders.',
+                  Platform.isWindows
+                      ? 'HEX renk seçin, RGB kaydırıcılarını kullanın veya RGB girin.'
+                      : 'HEX renkleri seçin veya RGB kaydırıcılarını ayarlayın.',
                 ),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
@@ -559,6 +620,7 @@ class _LibraryScreenState extends State<LibraryScreen>
         initialColor: initialColor,
         title: title,
         isTurkish: widget.settings.isTurkish,
+        allowRgbEntry: Platform.isWindows,
       ),
     );
   }
@@ -664,8 +726,886 @@ class _LibraryScreenState extends State<LibraryScreen>
     }
   }
 
+  Future<String?> _promptForName({
+    required String title,
+    required String label,
+    String initialValue = '',
+  }) => showDialog<String>(
+    context: context,
+    builder: (context) => _TextInputDialog(
+      title: title,
+      label: label,
+      initialValue: initialValue,
+      isTurkish: widget.settings.isTurkish,
+    ),
+  );
+
+  Future<void> _createDesktopPlaylist() async {
+    final name = await _promptForName(
+      title: _text('New playlist', 'Yeni çalma listesi'),
+      label: _text('Playlist name', 'Çalma listesi adı'),
+    );
+    if (name == null || !mounted) return;
+    try {
+      final playlist = await widget.library.createPlaylist(
+        name: name,
+        kind: _desktopMediaKind,
+      );
+      setState(() => _desktopPlaylistId = playlist.id);
+    } catch (error) {
+      if (mounted) {
+        _showMessage(
+          _text(
+            'Could not create playlist: $error',
+            'Çalma listesi oluşturulamadı: $error',
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _renameDesktopPlaylist(MediaPlaylist playlist) async {
+    final name = await _promptForName(
+      title: _text('Rename playlist', 'Çalma listesini yeniden adlandır'),
+      label: _text('Playlist name', 'Çalma listesi adı'),
+      initialValue: playlist.name,
+    );
+    if (name == null || !mounted) return;
+    try {
+      await widget.library.renamePlaylist(playlist.id, name);
+      if (mounted) setState(() {});
+    } catch (error) {
+      if (mounted) {
+        _showMessage(
+          _text(
+            'Could not rename playlist: $error',
+            'Çalma listesi yeniden adlandırılamadı: $error',
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _choosePlaylistIcon(MediaPlaylist playlist) async {
+    try {
+      final selection = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['png', 'jpg', 'jpeg', 'gif', 'webp'],
+      );
+      if (selection.isEmpty) return;
+      final imagePath = selection.single.path;
+      if (imagePath == null) {
+        throw const FileSystemException(
+          'Could not access the selected image.',
+        );
+      }
+      await widget.library.setPlaylistIconFromPath(playlist.id, imagePath);
+      if (mounted) setState(() {});
+    } catch (error) {
+      if (mounted) {
+        _showMessage(
+          _text(
+            'Could not update playlist image: $error',
+            'Çalma listesi görseli güncellenemedi: $error',
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteDesktopPlaylist(MediaPlaylist playlist) async {
+    final shouldDelete = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(_text('Delete playlist?', 'Çalma listesi silinsin mi?')),
+        content: Text(
+          _text(
+            'This removes "${playlist.name}" but keeps its media files.',
+            '"${playlist.name}" silinir ancak medya dosyaları korunur.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(_text('Cancel', 'İptal')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(_text('Delete', 'Sil')),
+          ),
+        ],
+      ),
+    );
+    if (shouldDelete != true || !mounted) return;
+    try {
+      await widget.library.deletePlaylist(playlist.id);
+      if (mounted) {
+        setState(() {
+          if (_desktopPlaylistId == playlist.id) _desktopPlaylistId = null;
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        _showMessage(
+          _text(
+            'Could not delete playlist: $error',
+            'Çalma listesi silinemedi: $error',
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _renameTrack(MediaTrack track) async {
+    final title = await _promptForName(
+      title: _text('Rename song', 'Şarkıyı yeniden adlandır'),
+      label: _text('Song name', 'Şarkı adı'),
+      initialValue: track.title,
+    );
+    if (title == null || !mounted) return;
+    try {
+      final renamed = await widget.library.renameTrack(track, title);
+      if (!mounted) return;
+      setState(() {
+        if (_selectedTrack?.path == renamed.path) _selectedTrack = renamed;
+      });
+    } catch (error) {
+      if (mounted) {
+        _showMessage(
+          _text(
+            'Could not rename song: $error',
+            'Şarkı yeniden adlandırılamadı: $error',
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _addTrackToPlaylist(MediaTrack track) async {
+    final matchingPlaylists = widget.library.playlists
+        .where((playlist) => playlist.kind == track.kind)
+        .toList();
+    if (matchingPlaylists.isEmpty) {
+      _showMessage(
+        _text(
+          'Create a ${track.kind == MediaKind.audio ? 'music' : 'video'} playlist first.',
+          'Önce bir ${track.kind == MediaKind.audio ? 'müzik' : 'video'} çalma listesi oluşturun.',
+        ),
+      );
+      return;
+    }
+    final playlistId = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(_text('Add to playlist', 'Çalma listesine ekle')),
+        children: matchingPlaylists
+            .map(
+              (playlist) => SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, playlist.id),
+                child: Text(playlist.name),
+              ),
+            )
+            .toList(),
+      ),
+    );
+    if (playlistId == null || !mounted) return;
+    try {
+      await widget.library.addTrackToPlaylist(playlistId, track);
+      if (mounted) {
+        _showMessage(
+          _text('Added to playlist.', 'Çalma listesine eklendi.'),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        _showMessage(
+          _text(
+            'Could not add song to playlist: $error',
+            'Şarkı çalma listesine eklenemedi: $error',
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _removeTrackFromSelectedPlaylist(MediaTrack track) async {
+    final playlistId = _desktopPlaylistId;
+    if (playlistId == null) return;
+    try {
+      await widget.library.removeTrackFromPlaylist(playlistId, track.path);
+      if (mounted) setState(() {});
+    } catch (error) {
+      if (mounted) {
+        _showMessage(
+          _text(
+            'Could not remove song from playlist: $error',
+            'Şarkı çalma listesinden kaldırılamadı: $error',
+          ),
+        );
+      }
+    }
+  }
+
+  MediaPlaylist? _desktopPlaylist(String? playlistId) {
+    if (playlistId == null) return null;
+    for (final playlist in widget.library.playlists) {
+      if (playlist.id == playlistId) return playlist;
+    }
+    return null;
+  }
+
+  List<MediaTrack> get _playbackQueue {
+    if (!Platform.isWindows || widget.settings.useLegacyDesktopLayout) {
+      return widget.library.tracks;
+    }
+    final playlist = _desktopPlaylist(_desktopPlaylistId);
+    return widget.library.tracks.where((track) {
+      if (track.kind != _desktopMediaKind) return false;
+      return playlist == null || playlist.trackPaths.contains(track.path);
+    }).toList();
+  }
+
+  Widget _buildDesktopWorkspace() {
+    final colors = Theme.of(context).colorScheme;
+    final selectedPlaylist = _desktopPlaylist(_desktopPlaylistId);
+    final visibleTracks = widget.library.tracks.where((track) {
+      if (track.kind != _desktopMediaKind) return false;
+      return selectedPlaylist == null ||
+          selectedPlaylist.trackPaths.contains(track.path);
+    }).toList();
+    final viewKey =
+        '${_desktopMediaKind.name}:${selectedPlaylist?.id ?? 'library'}';
+
+    return Scaffold(
+      body: SafeArea(
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                children: [
+                  _buildDesktopHeader(colors),
+                  Expanded(
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 280),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      transitionBuilder: (child, animation) => FadeTransition(
+                        opacity: animation,
+                        child: SlideTransition(
+                          position: animation.drive(
+                            Tween<Offset>(
+                              begin: const Offset(0.035, 0),
+                              end: Offset.zero,
+                            ).chain(
+                              CurveTween(curve: Curves.easeOutCubic),
+                            ),
+                          ),
+                          child: child,
+                        ),
+                      ),
+                      child: _buildDesktopMediaView(
+                        key: ValueKey(viewKey),
+                        playlist: selectedPlaylist,
+                        tracks: visibleTracks,
+                      ),
+                    ),
+                  ),
+                  _buildDesktopPlayerBar(colors),
+                ],
+              ),
+            ),
+            _buildDesktopSidebar(colors),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDesktopHeader(ColorScheme colors) {
+    final selectedPlaylist = _desktopPlaylist(_desktopPlaylistId);
+    final title = selectedPlaylist?.name ??
+        (_desktopMediaKind == MediaKind.audio
+            ? _text('Music', 'Müzik')
+            : _text('Videos', 'Videolar'));
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
+      child: Row(
+        children: [
+          _buildDesktopBrandIcon(colors),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: _text('Add MP3 or MP4 files', 'MP3 veya MP4 ekle'),
+            onPressed: _libraryBusy ? null : _addFiles,
+            icon: _libraryBusy
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.add),
+          ),
+          IconButton(
+            tooltip: _text('Scan a folder', 'Klasör tara'),
+            onPressed: _libraryBusy ? null : _scanFolder,
+            icon: const Icon(Icons.folder_open_outlined),
+          ),
+          IconButton(
+            tooltip: _text('Options', 'Ayarlar'),
+            onPressed: _showOptions,
+            icon: const Icon(Icons.tune_rounded),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDesktopBrandIcon(ColorScheme colors) {
+    final tinted = widget.settings.tintLogoWithTheme;
+    return Container(
+      width: 40,
+      height: 40,
+      decoration: BoxDecoration(
+        color: tinted ? colors.primary : colors.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Icon(
+        Icons.graphic_eq_rounded,
+        size: 23,
+        color: tinted ? colors.onPrimary : colors.onSurface,
+      ),
+    );
+  }
+
+  Widget _buildDesktopSidebar(ColorScheme colors) {
+    final width = _desktopSidebarExpanded ? 264.0 : 72.0;
+    final matchingPlaylists = widget.library.playlists
+        .where((playlist) => playlist.kind == _desktopMediaKind)
+        .toList();
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeInOut,
+      width: width,
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        border: Border(left: BorderSide(color: colors.outlineVariant)),
+      ),
+      child: Column(
+        children: [
+          Align(
+            alignment: _desktopSidebarExpanded
+                ? Alignment.centerRight
+                : Alignment.center,
+            child: IconButton(
+              tooltip: _desktopSidebarExpanded
+                  ? _text('Collapse library', 'Kitaplığı daralt')
+                  : _text('Expand library', 'Kitaplığı genişlet'),
+              onPressed: () => setState(
+                () => _desktopSidebarExpanded = !_desktopSidebarExpanded,
+              ),
+              icon: Icon(
+                _desktopSidebarExpanded
+                    ? Icons.keyboard_double_arrow_right
+                    : Icons.keyboard_double_arrow_left,
+              ),
+            ),
+          ),
+          _buildDesktopCategory(
+            kind: MediaKind.audio,
+            icon: Icons.music_note_rounded,
+            label: _text('Music', 'Müzik'),
+          ),
+          _buildDesktopCategory(
+            kind: MediaKind.video,
+            icon: Icons.movie_outlined,
+            label: _text('MP4 videos', 'MP4 videolar'),
+          ),
+          if (_desktopSidebarExpanded) ...[
+            const SizedBox(height: 18),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _text('PLAYLISTS', 'ÇALMA LİSTELERİ'),
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        letterSpacing: 1.1,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: _text(
+                      'Create playlist',
+                      'Çalma listesi oluştur',
+                    ),
+                    onPressed: _createDesktopPlaylist,
+                    icon: const Icon(Icons.add, size: 20),
+                  ),
+                ],
+              ),
+            ),
+          ] else
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: IconButton(
+                tooltip: _text('Create playlist', 'Çalma listesi oluştur'),
+                onPressed: _createDesktopPlaylist,
+                icon: const Icon(Icons.add),
+              ),
+            ),
+          Expanded(
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(
+                _desktopSidebarExpanded ? 8 : 10,
+                0,
+                _desktopSidebarExpanded ? 8 : 10,
+                12,
+              ),
+              children: matchingPlaylists
+                  .map((playlist) => _buildDesktopPlaylistItem(playlist))
+                  .toList(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDesktopCategory({
+    required MediaKind kind,
+    required IconData icon,
+    required String label,
+  }) {
+    final selected = _desktopMediaKind == kind && _desktopPlaylistId == null;
+    final colors = Theme.of(context).colorScheme;
+    final child = _desktopSidebarExpanded
+        ? Row(
+            children: [
+              Icon(icon, size: 20),
+              const SizedBox(width: 12),
+              Expanded(child: Text(label, maxLines: 1)),
+              if (kind == MediaKind.video)
+                Text(
+                  '${widget.library.tracks.where((track) => track.kind == kind).length}',
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+            ],
+          )
+        : Icon(icon, size: 21);
+    return Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: _desktopSidebarExpanded ? 8 : 10,
+        vertical: 2,
+      ),
+      child: Tooltip(
+        message: label,
+        child: Material(
+          color: selected ? colors.primaryContainer : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => setState(() {
+              _desktopMediaKind = kind;
+              _desktopPlaylistId = null;
+            }),
+            child: SizedBox(
+              height: 46,
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: _desktopSidebarExpanded ? 12 : 0,
+                ),
+                child: Center(
+                  child: DefaultTextStyle(
+                    style: Theme.of(context).textTheme.bodyMedium!.copyWith(
+                      color: selected
+                          ? colors.onPrimaryContainer
+                          : colors.onSurface,
+                      fontWeight: selected ? FontWeight.w600 : null,
+                    ),
+                    child: IconTheme(
+                      data: IconThemeData(
+                        color: selected
+                            ? colors.onPrimaryContainer
+                            : colors.onSurface,
+                      ),
+                      child: child,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDesktopPlaylistItem(MediaPlaylist playlist) {
+    final selected = playlist.id == _desktopPlaylistId;
+    final colors = Theme.of(context).colorScheme;
+    final customIcon = playlist.iconPath != null &&
+        File(playlist.iconPath!).existsSync();
+    final icon = ClipRRect(
+      borderRadius: BorderRadius.circular(7),
+      child: SizedBox(
+        width: 34,
+        height: 34,
+        child: customIcon
+            ? Image.file(
+                File(playlist.iconPath!),
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) => Icon(
+                  playlist.kind == MediaKind.audio
+                      ? Icons.queue_music
+                      : Icons.video_library_outlined,
+                ),
+              )
+            : Icon(
+                playlist.kind == MediaKind.audio
+                    ? Icons.queue_music
+                    : Icons.video_library_outlined,
+              ),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Material(
+        color: selected ? colors.primaryContainer : Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => setState(() => _desktopPlaylistId = playlist.id),
+          child: SizedBox(
+            height: 48,
+            child: Row(
+              children: [
+                SizedBox(width: 54, child: Center(child: icon)),
+                if (_desktopSidebarExpanded) ...[
+                  Expanded(
+                    child: Text(
+                      playlist.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: selected
+                            ? colors.onPrimaryContainer
+                            : colors.onSurface,
+                        fontWeight: selected ? FontWeight.w600 : null,
+                      ),
+                    ),
+                  ),
+                  PopupMenuButton<_PlaylistMenuAction>(
+                    tooltip: _text('Playlist options', 'Çalma listesi ayarları'),
+                    onSelected: (action) {
+                      switch (action) {
+                        case _PlaylistMenuAction.rename:
+                          unawaited(_renameDesktopPlaylist(playlist));
+                          break;
+                        case _PlaylistMenuAction.changeIcon:
+                          unawaited(_choosePlaylistIcon(playlist));
+                          break;
+                        case _PlaylistMenuAction.delete:
+                          unawaited(_deleteDesktopPlaylist(playlist));
+                          break;
+                      }
+                    },
+                    itemBuilder: (context) => [
+                      PopupMenuItem(
+                        value: _PlaylistMenuAction.rename,
+                        child: Text(_text('Rename', 'Yeniden adlandır')),
+                      ),
+                      PopupMenuItem(
+                        value: _PlaylistMenuAction.changeIcon,
+                        child: Text(_text('Change icon', 'Simgeyi değiştir')),
+                      ),
+                      PopupMenuItem(
+                        value: _PlaylistMenuAction.delete,
+                        child: Text(_text('Delete', 'Sil')),
+                      ),
+                    ],
+                    icon: const Icon(Icons.more_vert, size: 18),
+                  ),
+                  const SizedBox(width: 4),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDesktopMediaView({
+    required Key key,
+    required MediaPlaylist? playlist,
+    required List<MediaTrack> tracks,
+  }) {
+    final title = playlist?.name ??
+        (_desktopMediaKind == MediaKind.audio
+            ? _text('Your music', 'Müziğiniz')
+            : _text('Your videos', 'Videolarınız'));
+    return Column(
+      key: key,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Text(
+                _text(
+                  '${tracks.length} ${tracks.length == 1 ? 'item' : 'items'}',
+                  '${tracks.length} öğe',
+                ),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+        if (_selectedTrack?.kind == MediaKind.video &&
+            _desktopMediaKind == MediaKind.video)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+            child: AspectRatio(
+              aspectRatio: 16 / 9,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: Video(controller: _videoController),
+              ),
+            ),
+          ),
+        Expanded(
+          child: tracks.isEmpty
+              ? Center(
+                  child: Text(
+                    playlist == null
+                        ? _desktopMediaKind == MediaKind.audio
+                              ? _text(
+                                  'Add MP3 files to start your music library.',
+                                  'Müzik kitaplığınız için MP3 dosyaları ekleyin.',
+                                )
+                              : _text(
+                                  'Add MP4 files to start your video library.',
+                                  'Video kitaplığınız için MP4 dosyaları ekleyin.',
+                                )
+                        : _text(
+                            'This playlist is empty. Add tracks from the menu.',
+                            'Bu çalma listesi boş. Menüden parçalar ekleyin.',
+                          ),
+                    textAlign: TextAlign.center,
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  itemCount: tracks.length,
+                  itemBuilder: (context, index) =>
+                      _buildDesktopTrackRow(tracks[index]),
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDesktopTrackRow(MediaTrack track) {
+    final selected = track.path == _selectedTrack?.path;
+    final playlist = _desktopPlaylist(_desktopPlaylistId);
+    final available = File(track.path).existsSync();
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: selected ? colors.primaryContainer.withValues(alpha: 0.45) : null,
+      borderRadius: BorderRadius.circular(10),
+      child: ListTile(
+        dense: true,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        leading: Icon(
+          track.kind == MediaKind.audio
+              ? Icons.music_note_rounded
+              : Icons.movie_outlined,
+        ),
+        title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Text(
+          available
+              ? track.extension
+              : _text('File unavailable', 'Dosya kullanılamıyor'),
+          maxLines: 1,
+        ),
+        onTap: () => _playTrack(track),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (selected)
+              Icon(
+                Icons.volume_up_rounded,
+                size: 18,
+                color: colors.primary,
+              ),
+            PopupMenuButton<_TrackMenuAction>(
+              tooltip: _text('Song options', 'Şarkı seçenekleri'),
+              onSelected: (action) {
+                switch (action) {
+                  case _TrackMenuAction.rename:
+                    unawaited(_renameTrack(track));
+                    break;
+                  case _TrackMenuAction.addToPlaylist:
+                    unawaited(_addTrackToPlaylist(track));
+                    break;
+                  case _TrackMenuAction.removeFromPlaylist:
+                    unawaited(_removeTrackFromSelectedPlaylist(track));
+                    break;
+                  case _TrackMenuAction.removeFromLibrary:
+                    unawaited(_removeTrack(track));
+                    break;
+                }
+              },
+              itemBuilder: (context) => [
+                PopupMenuItem(
+                  value: _TrackMenuAction.rename,
+                  child: Text(_text('Rename song', 'Şarkıyı yeniden adlandır')),
+                ),
+                PopupMenuItem(
+                  value: _TrackMenuAction.addToPlaylist,
+                  child: Text(_text('Add to playlist', 'Çalma listesine ekle')),
+                ),
+                if (playlist?.trackPaths.contains(track.path) ?? false)
+                  PopupMenuItem(
+                    value: _TrackMenuAction.removeFromPlaylist,
+                    child: Text(
+                      _text(
+                        'Remove from playlist',
+                        'Çalma listesinden kaldır',
+                      ),
+                    ),
+                  ),
+                PopupMenuItem(
+                  value: _TrackMenuAction.removeFromLibrary,
+                  child: Text(
+                    _text('Remove from library', 'Kitaplıktan kaldır'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDesktopPlayerBar(ColorScheme colors) {
+    final track = _selectedTrack;
+    final compact = MediaQuery.sizeOf(context).width < 1100;
+    return Container(
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        border: Border(top: BorderSide(color: colors.outlineVariant)),
+      ),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
+      child: Row(
+        children: [
+          SizedBox(
+            width: compact ? 170 : 220,
+            child: Row(
+              children: [
+                Icon(
+                  track?.kind == MediaKind.video
+                      ? Icons.movie_outlined
+                      : Icons.graphic_eq_rounded,
+                  color: colors.primary,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        track?.title ?? _text('Not playing', 'Oynatılmıyor'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (track != null)
+                        Text(
+                          track.extension,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: _text('Previous', 'Önceki'),
+            onPressed: track == null ? null : _playPrevious,
+            icon: const Icon(Icons.skip_previous_rounded),
+          ),
+          StreamBuilder<bool>(
+            stream: _player.stream.playing,
+            initialData: false,
+            builder: (context, snapshot) {
+              final playing = snapshot.data ?? false;
+              return IconButton.filledTonal(
+                tooltip: playing
+                    ? _text('Pause', 'Duraklat')
+                    : _text('Play', 'Oynat'),
+                onPressed: track == null || _busy
+                    ? null
+                    : () => _player.playOrPause(),
+                icon: _busy
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(
+                        playing
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
+                      ),
+              );
+            },
+          ),
+          IconButton(
+            tooltip: _text('Next', 'Sonraki'),
+            onPressed: track == null ? null : _playNext,
+            icon: const Icon(Icons.skip_next_rounded),
+          ),
+          const SizedBox(width: 16),
+          Expanded(child: _buildSeekBar()),
+          if (!compact) ...[
+            const SizedBox(width: 20),
+            SizedBox(width: 140, child: _buildVolumeControl()),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (Platform.isWindows && !widget.settings.useLegacyDesktopLayout) {
+      return _buildDesktopWorkspace();
+    }
+
     final screenWidth = MediaQuery.sizeOf(context).width;
     final compactHeader = screenWidth < 420;
     final wide = screenWidth >= 900;
@@ -682,13 +1622,17 @@ class _LibraryScreenState extends State<LibraryScreen>
               width: 38,
               height: 38,
               decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.primary,
+                color: !Platform.isWindows || widget.settings.tintLogoWithTheme
+                    ? Theme.of(context).colorScheme.primary
+                    : Theme.of(context).colorScheme.surfaceContainerHighest,
                 borderRadius: BorderRadius.circular(11),
               ),
               child: Icon(
                 Icons.graphic_eq_rounded,
                 size: 22,
-                color: Theme.of(context).colorScheme.onPrimary,
+                color: !Platform.isWindows || widget.settings.tintLogoWithTheme
+                    ? Theme.of(context).colorScheme.onPrimary
+                    : Theme.of(context).colorScheme.onSurface,
               ),
             ),
             const SizedBox(width: 12),
@@ -1081,6 +2025,91 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 }
 
+enum _PlaylistMenuAction { rename, changeIcon, delete }
+
+enum _TrackMenuAction {
+  rename,
+  addToPlaylist,
+  removeFromPlaylist,
+  removeFromLibrary,
+}
+
+class _TextInputDialog extends StatefulWidget {
+  const _TextInputDialog({
+    required this.title,
+    required this.label,
+    required this.initialValue,
+    required this.isTurkish,
+  });
+
+  final String title;
+  final String label;
+  final String initialValue;
+  final bool isTurkish;
+
+  @override
+  State<_TextInputDialog> createState() => _TextInputDialogState();
+}
+
+class _TextInputDialogState extends State<_TextInputDialog> {
+  late final TextEditingController _controller;
+  bool _showEmptyNameError = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialValue);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (_controller.text.trim().isEmpty) {
+      setState(() => _showEmptyNameError = true);
+      return;
+    }
+    Navigator.pop(context, _controller.text.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.title),
+    content: TextField(
+      controller: _controller,
+      autofocus: true,
+      textCapitalization: TextCapitalization.sentences,
+      decoration: InputDecoration(
+        labelText: widget.label,
+        errorText: _showEmptyNameError
+            ? (widget.isTurkish
+                  ? 'Bu alan boş bırakılamaz'
+                  : 'This field cannot be empty')
+            : null,
+      ),
+      onChanged: (value) {
+        if (value.trim().isNotEmpty && _showEmptyNameError) {
+          setState(() => _showEmptyNameError = false);
+        }
+      },
+      onSubmitted: (_) => _submit(),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: Text(widget.isTurkish ? 'İptal' : 'Cancel'),
+      ),
+      FilledButton(
+        onPressed: _submit,
+        child: Text(widget.isTurkish ? 'Kaydet' : 'Save'),
+      ),
+    ],
+  );
+}
+
 String _colorHex(Color color) =>
     '#${color.toARGB32().toRadixString(16).substring(2).toUpperCase()}';
 
@@ -1089,11 +2118,13 @@ class _ColorPickerDialog extends StatefulWidget {
     required this.initialColor,
     required this.title,
     required this.isTurkish,
+    required this.allowRgbEntry,
   });
 
   final Color initialColor;
   final String title;
   final bool isTurkish;
+  final bool allowRgbEntry;
 
   @override
   State<_ColorPickerDialog> createState() => _ColorPickerDialogState();
@@ -1101,8 +2132,11 @@ class _ColorPickerDialog extends StatefulWidget {
 
 class _ColorPickerDialogState extends State<_ColorPickerDialog> {
   late final TextEditingController _hexController;
+  late final List<TextEditingController> _rgbControllers;
   late Color _color;
   bool _isValidHex = true;
+  bool _isValidRgb = true;
+  bool _useRgbFields = false;
 
   int get _red => (_color.toARGB32() >> 16) & 0xFF;
   int get _green => (_color.toARGB32() >> 8) & 0xFF;
@@ -1115,11 +2149,19 @@ class _ColorPickerDialogState extends State<_ColorPickerDialog> {
     _hexController = TextEditingController(
       text: _colorHex(widget.initialColor).substring(1),
     );
+    _rgbControllers = [
+      TextEditingController(text: '$_red'),
+      TextEditingController(text: '$_green'),
+      TextEditingController(text: '$_blue'),
+    ];
   }
 
   @override
   void dispose() {
     _hexController.dispose();
+    for (final controller in _rgbControllers) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
@@ -1127,10 +2169,12 @@ class _ColorPickerDialogState extends State<_ColorPickerDialog> {
     setState(() {
       _color = color;
       _isValidHex = true;
+      _isValidRgb = true;
       _hexController.value = TextEditingValue(
         text: _colorHex(color).substring(1),
         selection: TextSelection.collapsed(offset: _colorHex(color).length - 1),
       );
+      _setRgbControllerValues();
     });
   }
 
@@ -1139,8 +2183,48 @@ class _ColorPickerDialogState extends State<_ColorPickerDialog> {
     final parsed = hex.length == 6 ? int.tryParse(hex, radix: 16) : null;
     setState(() {
       _isValidHex = parsed != null;
-      if (parsed != null) _color = Color(0xFF000000 | parsed);
+      if (parsed != null) {
+        _color = Color(0xFF000000 | parsed);
+        _isValidRgb = true;
+        _setRgbControllerValues();
+      }
     });
+  }
+
+  void _updateFromRgb(int channel, String value) {
+    final parsed = int.tryParse(value);
+    setState(() {
+      _isValidRgb = parsed != null && parsed >= 0 && parsed <= 255;
+      if (!_isValidRgb) return;
+      final components = [_red, _green, _blue];
+      components[channel] = parsed!;
+      _color = Color.fromARGB(255, components[0], components[1], components[2]);
+      _isValidHex = true;
+      final hex = _colorHex(_color).substring(1);
+      _hexController.value = TextEditingValue(
+        text: hex,
+        selection: TextSelection.collapsed(offset: hex.length),
+      );
+      for (var index = 0; index < _rgbControllers.length; index++) {
+        if (index == channel) continue;
+        final text = '${components[index]}';
+        _rgbControllers[index].value = TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: text.length),
+        );
+      }
+    });
+  }
+
+  void _setRgbControllerValues() {
+    final values = [_red, _green, _blue];
+    for (var index = 0; index < values.length; index++) {
+      final text = '${values[index]}';
+      _rgbControllers[index].value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    }
   }
 
   void _updateChannel(int channel, double value) {
@@ -1175,9 +2259,51 @@ class _ColorPickerDialogState extends State<_ColorPickerDialog> {
               maxLength: 6,
               onChanged: _updateFromHex,
             ),
-            _buildChannelSlider(label: 'R', value: _red, channel: 0),
-            _buildChannelSlider(label: 'G', value: _green, channel: 1),
-            _buildChannelSlider(label: 'B', value: _blue, channel: 2),
+            if (widget.allowRgbEntry) ...[
+              SegmentedButton<bool>(
+                segments: [
+                  ButtonSegment(
+                    value: false,
+                    label: Text(isTurkish ? 'Kaydırıcılar' : 'Sliders'),
+                  ),
+                  ButtonSegment(
+                    value: true,
+                    label: Text(isTurkish ? 'RGB kodu' : 'RGB values'),
+                  ),
+                ],
+                selected: {_useRgbFields},
+                onSelectionChanged: (selection) =>
+                    setState(() => _useRgbFields = selection.first),
+              ),
+              const SizedBox(height: 8),
+            ],
+            if (widget.allowRgbEntry && _useRgbFields)
+              Row(
+                children: [
+                  _buildRgbField('R', 0),
+                  const SizedBox(width: 8),
+                  _buildRgbField('G', 1),
+                  const SizedBox(width: 8),
+                  _buildRgbField('B', 2),
+                ],
+              )
+            else ...[
+              _buildChannelSlider(label: 'R', value: _red, channel: 0),
+              _buildChannelSlider(label: 'G', value: _green, channel: 1),
+              _buildChannelSlider(label: 'B', value: _blue, channel: 2),
+            ],
+            if (!_isValidRgb)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  isTurkish
+                      ? 'RGB değerleri 0 ile 255 arasında olmalı'
+                      : 'RGB values must be between 0 and 255',
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                ),
+              ),
             const SizedBox(height: 8),
             Container(
               height: 36,
@@ -1198,12 +2324,30 @@ class _ColorPickerDialogState extends State<_ColorPickerDialog> {
           child: Text(isTurkish ? 'İptal' : 'Cancel'),
         ),
         FilledButton(
-          onPressed: _isValidHex ? () => Navigator.pop(context, _color) : null,
+          onPressed: _isValidHex && _isValidRgb
+              ? () => Navigator.pop(context, _color)
+              : null,
           child: Text(isTurkish ? 'Uygula' : 'Apply'),
         ),
       ],
     );
   }
+
+  Widget _buildRgbField(String label, int channel) => Expanded(
+    child: TextField(
+      controller: _rgbControllers[channel],
+      keyboardType: TextInputType.number,
+      textAlign: TextAlign.center,
+      maxLength: 3,
+      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+      decoration: InputDecoration(
+        labelText: label,
+        counterText: '',
+        errorText: _isValidRgb ? null : '0-255',
+      ),
+      onChanged: (value) => _updateFromRgb(channel, value),
+    ),
+  );
 
   Widget _buildChannelSlider({
     required String label,
