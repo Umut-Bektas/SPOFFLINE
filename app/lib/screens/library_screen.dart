@@ -1490,7 +1490,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                     tooltip: _text('Video options', 'Video seçenekleri'),
                     onSelected: (action) =>
                         _handleTrackMenuAction(action, track),
-                    itemBuilder: (context) => _trackMenuItems(playlist),
+                    itemBuilder: (context) => _trackMenuItems(track, playlist),
                   ),
                   IconButton(
                     tooltip: _text('Remove from library', 'Kitaplıktan kaldır'),
@@ -1537,7 +1537,7 @@ class _LibraryScreenState extends State<LibraryScreen>
             PopupMenuButton<_TrackMenuAction>(
               tooltip: _text('Song options', 'Şarkı seçenekleri'),
               onSelected: (action) => _handleTrackMenuAction(action, track),
-              itemBuilder: (context) => _trackMenuItems(playlist),
+              itemBuilder: (context) => _trackMenuItems(track, playlist),
             ),
           ],
         ),
@@ -1546,6 +1546,7 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 
   List<PopupMenuEntry<_TrackMenuAction>> _trackMenuItems(
+    MediaTrack track,
     MediaPlaylist? playlist,
   ) => [
     PopupMenuItem(
@@ -1779,7 +1780,6 @@ class _LibraryScreenState extends State<LibraryScreen>
                 ),
               ),
             ),
-          ),
           if (Platform.isWindows)
             _buildDesktopSidebar(Theme.of(context).colorScheme),
         ],
