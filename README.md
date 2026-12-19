@@ -16,7 +16,7 @@ player built for local-first, offline-capable listening.
 
 ## Planned platforms
 
-- Windows (`.exe`)
+- Windows setup installer (`.exe`)
 - Linux (`.AppImage`, `.deb`)
 - Android (`.apk`), including theme-matching home-screen widgets
 

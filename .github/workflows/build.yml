@@ -38,7 +38,7 @@ jobs:
           if-no-files-found: error
 
   windows:
-    name: Windows executable
+    name: Windows installer
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -46,13 +46,29 @@ jobs:
         with:
           channel: stable
           flutter-version: '3.50.3'
-      - name: Build Windows bundle
+      - name: Build Windows application
         working-directory: app
         run: |
           flutter pub get
           flutter build windows --release
+          if (!(Test-Path "build/windows/x64/runner/Release/spoffline.exe")) {
+            throw "Flutter Windows executable was not produced."
+          }
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+      - name: Build installer
+        working-directory: app
+        shell: pwsh
+        run: |
+          $versionLine = Select-String -Path pubspec.yaml -Pattern '^version:\s*(\S+)'
+          if (!$versionLine) { throw "Could not read app version from pubspec.yaml." }
+          $version = $versionLine.Matches[0].Groups[1].Value.Split('+')[0]
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $compiler)) { throw "Inno Setup compiler not found: $compiler" }
+          & $compiler "/DAppVersion=$version" "installer.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE." }
       - uses: actions/upload-artifact@v4
         with:
-          name: spoffline-windows-exe-bundle
-          path: app/build/windows/x64/runner/Release/
+          name: spoffline-windows-installer
+          path: app/build/installer/spoffline-setup-*.exe
           if-no-files-found: error

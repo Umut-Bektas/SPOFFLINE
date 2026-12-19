@@ -7,6 +7,8 @@
 - **Media:** `media_kit` with its video and platform codec bundles for local
   audio/video playback.
 - **Persistence:** App-local files and preferences; no account or server.
+- **Windows packaging:** Inno Setup installer containing the full Flutter
+  application bundle.
 
 Flutter provides one responsive UI and shared application code for Windows
 and Android, is FOSS, and has established file-picker and local media plugins.
@@ -18,8 +20,8 @@ libraries on Windows and Android, including MP3 and MP4 handling. Its trade-offs
 include a larger native payload and codec/build integration that must be
 validated on each release platform. The other trade-offs are the Flutter/Dart
 toolchain, native plugin maintenance, and platform-specific SDKs for release
-builds. Windows release builds require Windows tooling, so they cannot be
-produced on the Linux development host.
+builds. Windows release builds and installer compilation require Windows
+tooling, so they cannot be produced on the Linux development host.
 
 This selection is for the MVP and does not imply that every planned integration
 or feature is implemented. The first implementation is limited to accountless
