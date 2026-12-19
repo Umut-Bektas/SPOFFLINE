@@ -209,7 +209,7 @@ class _LibraryScreenState extends State<LibraryScreen>
     }
     setState(() {
       _selectedTrack = track;
-      if (Platform.isWindows && !widget.settings.useLegacyDesktopLayout) {
+      if (Platform.isWindows) {
         _desktopMediaKind = track.kind;
         if (_desktopPlaylist(_desktopPlaylistId)?.kind != track.kind) {
           _desktopPlaylistId = null;
@@ -255,7 +255,7 @@ class _LibraryScreenState extends State<LibraryScreen>
       if (!mounted) return;
       setState(() {
         _selectedTrack = restoredTrack;
-        if (Platform.isWindows && !widget.settings.useLegacyDesktopLayout) {
+        if (Platform.isWindows) {
           _desktopMediaKind = restoredTrack.kind;
           _desktopPlaylistId = null;
         }
@@ -713,6 +713,15 @@ class _LibraryScreenState extends State<LibraryScreen>
           ),
         );
       }
+    } on PlatformUpdateUnavailableException catch (error) {
+      if (manual && mounted) {
+        _showMessage(
+          _text(
+            'Version ${error.version} has no update for this device.',
+            '${error.version} sürümünde bu cihaz için güncelleme yok.',
+          ),
+        );
+      }
     } catch (error) {
       if (mounted) {
         _showMessage(
@@ -956,7 +965,7 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 
   List<MediaTrack> get _playbackQueue {
-    if (!Platform.isWindows || widget.settings.useLegacyDesktopLayout) {
+    if (!Platform.isWindows) {
       return widget.library.tracks;
     }
     final playlist = _desktopPlaylist(_desktopPlaylistId);
@@ -1432,6 +1441,71 @@ class _LibraryScreenState extends State<LibraryScreen>
     final playlist = _desktopPlaylist(_desktopPlaylistId);
     final available = File(track.path).existsSync();
     final colors = Theme.of(context).colorScheme;
+    if (track.kind == MediaKind.video) {
+      final itemColor = selected ? colors.error : colors.onSurfaceVariant;
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Material(
+          color: selected ? colors.error.withValues(alpha: 0.06) : null,
+          borderRadius: BorderRadius.circular(10),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => _playTrack(track),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.movie_creation_outlined,
+                    size: 24,
+                    color: itemColor,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          track.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                            color: selected ? colors.error : null,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          available
+                              ? track.extension
+                              : _text('File unavailable', 'Dosya kullanılamıyor'),
+                          maxLines: 1,
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: selected ? colors.error : null,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  PopupMenuButton<_TrackMenuAction>(
+                    tooltip: _text('Video options', 'Video seçenekleri'),
+                    onSelected: (action) =>
+                        _handleTrackMenuAction(action, track),
+                    itemBuilder: (context) => _trackMenuItems(playlist),
+                  ),
+                  IconButton(
+                    tooltip: _text('Remove from library', 'Kitaplıktan kaldır'),
+                    onPressed: () => _removeTrack(track),
+                    color: itemColor,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Material(
       color: selected ? colors.primaryContainer.withValues(alpha: 0.45) : null,
       borderRadius: BorderRadius.circular(10),
@@ -1462,53 +1536,52 @@ class _LibraryScreenState extends State<LibraryScreen>
               ),
             PopupMenuButton<_TrackMenuAction>(
               tooltip: _text('Song options', 'Şarkı seçenekleri'),
-              onSelected: (action) {
-                switch (action) {
-                  case _TrackMenuAction.rename:
-                    unawaited(_renameTrack(track));
-                    break;
-                  case _TrackMenuAction.addToPlaylist:
-                    unawaited(_addTrackToPlaylist(track));
-                    break;
-                  case _TrackMenuAction.removeFromPlaylist:
-                    unawaited(_removeTrackFromSelectedPlaylist(track));
-                    break;
-                  case _TrackMenuAction.removeFromLibrary:
-                    unawaited(_removeTrack(track));
-                    break;
-                }
-              },
-              itemBuilder: (context) => [
-                PopupMenuItem(
-                  value: _TrackMenuAction.rename,
-                  child: Text(_text('Rename song', 'Şarkıyı yeniden adlandır')),
-                ),
-                PopupMenuItem(
-                  value: _TrackMenuAction.addToPlaylist,
-                  child: Text(_text('Add to playlist', 'Çalma listesine ekle')),
-                ),
-                if (playlist?.trackPaths.contains(track.path) ?? false)
-                  PopupMenuItem(
-                    value: _TrackMenuAction.removeFromPlaylist,
-                    child: Text(
-                      _text(
-                        'Remove from playlist',
-                        'Çalma listesinden kaldır',
-                      ),
-                    ),
-                  ),
-                PopupMenuItem(
-                  value: _TrackMenuAction.removeFromLibrary,
-                  child: Text(
-                    _text('Remove from library', 'Kitaplıktan kaldır'),
-                  ),
-                ),
-              ],
+              onSelected: (action) => _handleTrackMenuAction(action, track),
+              itemBuilder: (context) => _trackMenuItems(playlist),
             ),
           ],
         ),
       ),
     );
+  }
+
+  List<PopupMenuEntry<_TrackMenuAction>> _trackMenuItems(
+    MediaPlaylist? playlist,
+  ) => [
+    PopupMenuItem(
+      value: _TrackMenuAction.rename,
+      child: Text(_text('Rename item', 'Öğeyi yeniden adlandır')),
+    ),
+    PopupMenuItem(
+      value: _TrackMenuAction.addToPlaylist,
+      child: Text(_text('Add to playlist', 'Çalma listesine ekle')),
+    ),
+    if (playlist?.trackPaths.contains(track.path) ?? false)
+      PopupMenuItem(
+        value: _TrackMenuAction.removeFromPlaylist,
+        child: Text(_text('Remove from playlist', 'Çalma listesinden kaldır')),
+      ),
+    PopupMenuItem(
+      value: _TrackMenuAction.removeFromLibrary,
+      child: Text(_text('Remove from library', 'Kitaplıktan kaldır')),
+    ),
+  ];
+
+  void _handleTrackMenuAction(_TrackMenuAction action, MediaTrack track) {
+    switch (action) {
+      case _TrackMenuAction.rename:
+        unawaited(_renameTrack(track));
+        break;
+      case _TrackMenuAction.addToPlaylist:
+        unawaited(_addTrackToPlaylist(track));
+        break;
+      case _TrackMenuAction.removeFromPlaylist:
+        unawaited(_removeTrackFromSelectedPlaylist(track));
+        break;
+      case _TrackMenuAction.removeFromLibrary:
+        unawaited(_removeTrack(track));
+        break;
+    }
   }
 
   Widget _buildDesktopPlayerBar(ColorScheme colors) {
@@ -1609,7 +1682,10 @@ class _LibraryScreenState extends State<LibraryScreen>
 
     final screenWidth = MediaQuery.sizeOf(context).width;
     final compactHeader = screenWidth < 420;
-    final wide = screenWidth >= 900;
+    final sidebarWidth = Platform.isWindows
+        ? (_desktopSidebarExpanded ? 264.0 : 72.0)
+        : 0.0;
+    final wide = screenWidth - sidebarWidth >= 900;
     final playerCard = _buildPlayerCard();
     final libraryPanel = _buildLibraryPanel();
 
@@ -1670,34 +1746,43 @@ class _LibraryScreenState extends State<LibraryScreen>
           const SizedBox(width: 16),
         ],
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1200),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: wide
-                ? SingleChildScrollView(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(flex: 5, child: playerCard),
-                        const SizedBox(width: 16),
-                        Expanded(flex: 6, child: libraryPanel),
-                      ],
-                    ),
-                  )
-                : SingleChildScrollView(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        playerCard,
-                        const SizedBox(height: 20),
-                        libraryPanel,
-                      ],
-                    ),
+      body: Row(
+        children: [
+          Expanded(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1200),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: wide
+                      ? SingleChildScrollView(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(flex: 5, child: playerCard),
+                              const SizedBox(width: 16),
+                              Expanded(flex: 6, child: libraryPanel),
+                            ],
+                          ),
+                        )
+                      : SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              playerCard,
+                              const SizedBox(height: 20),
+                              libraryPanel,
+                            ],
+                          ),
+                        ),
                   ),
+                ),
+              ),
+            ),
           ),
-        ),
+          if (Platform.isWindows)
+            _buildDesktopSidebar(Theme.of(context).colorScheme),
+        ],
       ),
     );
   }
@@ -1903,8 +1988,26 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 
   Widget _buildLibraryPanel() {
-    final tracks = widget.library.tracks;
-    final wide = MediaQuery.sizeOf(context).width >= 900;
+    final selectedPlaylist = Platform.isWindows
+        ? _desktopPlaylist(_desktopPlaylistId)
+        : null;
+    final tracks = Platform.isWindows
+        ? widget.library.tracks.where((track) {
+            if (track.kind != _desktopMediaKind) return false;
+            return selectedPlaylist == null ||
+                selectedPlaylist.trackPaths.contains(track.path);
+          }).toList()
+        : widget.library.tracks;
+    final sidebarWidth = Platform.isWindows
+        ? (_desktopSidebarExpanded ? 264.0 : 72.0)
+        : 0.0;
+    final wide = MediaQuery.sizeOf(context).width - sidebarWidth >= 900;
+    final title = selectedPlaylist?.name ??
+        (Platform.isWindows
+            ? _desktopMediaKind == MediaKind.audio
+                  ? _text('Music library', 'Müzik kitaplığı')
+                  : _text('Video library', 'Video kitaplığı')
+            : _text('Your library', 'Kitaplığınız'));
     return Card(
       color: Theme.of(context).colorScheme.surface,
       elevation: 0,
@@ -1921,7 +2024,7 @@ class _LibraryScreenState extends State<LibraryScreen>
               children: [
                 Expanded(
                   child: Text(
-                    _text('Your library', 'Kitaplığınız'),
+                    title,
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                 ),
@@ -1960,7 +2063,23 @@ class _LibraryScreenState extends State<LibraryScreen>
                     const Icon(Icons.queue_music, size: 38),
                     const SizedBox(height: 8),
                     Text(
-                      _text('Your library is empty.', 'Kitaplığınız boş.'),
+                      selectedPlaylist != null
+                          ? _text(
+                              'This playlist is empty.',
+                              'Bu çalma listesi boş.',
+                            )
+                          : _text(
+                            Platform.isWindows
+                                ? _desktopMediaKind == MediaKind.video
+                                      ? 'No videos in your library.'
+                                      : 'No music in your library.'
+                                : 'Your library is empty.',
+                            Platform.isWindows
+                                ? _desktopMediaKind == MediaKind.video
+                                      ? 'Kitaplığınızda video yok.'
+                                      : 'Kitaplığınızda müzik yok.'
+                                : 'Kitaplığınız boş.',
+                            ),
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 4),
@@ -1995,6 +2114,7 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 
   Widget _buildTrackTile(MediaTrack track) {
+    if (Platform.isWindows) return _buildDesktopTrackRow(track);
     final available = File(track.path).existsSync();
     final selected = track == _selectedTrack;
     return ListTile(

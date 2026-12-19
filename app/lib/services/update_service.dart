@@ -10,6 +10,16 @@ class UpdateInfo {
   final Uri downloadUri;
 }
 
+class PlatformUpdateUnavailableException implements Exception {
+  const PlatformUpdateUnavailableException(this.version);
+
+  final String version;
+
+  @override
+  String toString() =>
+      'Release $version does not include an update for this platform.';
+}
+
 class UpdateService {
   UpdateService({ReleaseFetcher? fetchRelease})
     : _fetchRelease = fetchRelease ?? _fetchLatestRelease;
@@ -88,8 +98,8 @@ class UpdateService {
       );
     }
 
-    throw FormatException(
-      'The latest release does not include "$assetName".',
+    throw PlatformUpdateUnavailableException(
+      tagName.replaceFirst(RegExp(r'^v'), ''),
     );
   }
 

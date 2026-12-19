@@ -15,7 +15,7 @@ permissions:
 jobs:
   android:
     name: Android APK
-    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -133,7 +133,7 @@ jobs:
   release:
     name: Publish GitHub release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [android, windows]
+    needs: windows
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -151,10 +151,6 @@ jobs:
           fi
       - uses: actions/download-artifact@v4
         with:
-          name: spoffline-android-apk-${{ github.ref_name }}-build-${{ github.run_number }}
-          path: release-assets/android
-      - uses: actions/download-artifact@v4
-        with:
           name: spoffline-windows-installer-${{ github.ref_name }}-build-${{ github.run_number }}
           path: release-assets/windows
       - name: Create release with update assets
@@ -163,7 +159,6 @@ jobs:
         shell: bash
         run: |
           mkdir -p release-assets/publish
-          cp release-assets/android/app-release.apk release-assets/publish/spoffline-android.apk
           installer="$(find release-assets/windows -maxdepth 1 -type f -name 'spoffline-setup-*.exe' -print -quit)"
           if [[ -z "$installer" ]]; then
             echo "The Windows setup installer is missing." >&2
@@ -171,7 +166,6 @@ jobs:
           fi
           cp "$installer" release-assets/publish/spoffline-windows-setup.exe
           gh release create "$GITHUB_REF_NAME" \
-            release-assets/publish/spoffline-android.apk \
             release-assets/publish/spoffline-windows-setup.exe \
             --title "spoffline ${GITHUB_REF_NAME#v}" \
             --generate-notes \

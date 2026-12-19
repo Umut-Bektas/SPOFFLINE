@@ -67,6 +67,29 @@ void main() {
     );
   });
 
+  test('reports when a newer release has no asset for this platform', () async {
+    final service = UpdateService(
+      fetchRelease: () async => {
+        'tag_name': 'v1.3.0',
+        'assets': [
+          {
+            'name': 'spoffline-windows-setup.exe',
+            'browser_download_url':
+                'https://github.com/Umut-Bektas/SPOFFLINE/releases/download/v1.3.0/spoffline-windows-setup.exe',
+          },
+        ],
+      },
+    );
+
+    expect(
+      () => service.checkForUpdate(
+        currentVersion: '1.2.0',
+        assetName: 'spoffline-android.apk',
+      ),
+      throwsA(isA<PlatformUpdateUnavailableException>()),
+    );
+  });
+
   test('rejects download links outside GitHub releases', () async {
     final service = UpdateService(
       fetchRelease: () async => {

@@ -37,9 +37,10 @@ device. Open Options to set primary, accent, and background colors with HEX
 values, RGB sliders, or direct RGB channel entry, or to manually check for an
 update. Windows also has a unified library layout with collapsible music and
 video playlist navigation, custom playlist images, editable playlist and song
-names, and a switch back to the classic layout. Android keeps its existing
-responsive library layout. On Android, the app
-opens the official APK download and the user approves the installation.
+names, and a switch back to the classic layout. The classic Windows layout has
+the same collapsible playlist sidebar, with video entries styled as a compact
+MP4 list. Android keeps its existing responsive library layout. On Android,
+the app opens the official APK download and the user approves the installation.
 
 Windows installer (requires Windows, the Visual Studio C++ desktop workload,
 and Inno Setup 6):
@@ -61,11 +62,11 @@ The installer is not code-signed, so Windows SmartScreen may show a warning
 for testers. The GitHub Actions workflow builds and uploads the Windows
 installer on branch pushes, pull requests, and manual runs. Android analysis
 and tests run on pull requests and manual runs without access to the signing
-key; signed APKs are produced only for version-tag releases. The persistent
-key is required for subsequent APK builds to install as updates instead of
-being rejected as a different app. Artifact names include the app version and
-workflow run number, for example
-`spoffline-windows-installer-v<version>-build-<run>`.
+key. Version-tag builds publish the Windows installer only and do not build an
+APK. The persistent key is required for Android APK updates to install instead
+of being rejected as a different app. Artifact names include the app version
+and workflow run number, for example
+`spoffline-windows-installer-v1.3.0-build-<run>`.
 
 ## Publishing updates
 
@@ -83,13 +84,12 @@ Only an explicit maintainer request using the exact phrase
 discussion or documentation does not publish anything. Unless another version
 is requested, increment the patch component in `pubspec.yaml` (and keep the
 build number increasing), update `CHANGELOG.md`, run analysis/tests, and create
-a matching `v<version>` tag. The tag workflow builds both platforms and creates
-the GitHub Release only after both artifacts succeed. Never create a partial
-release manually.
+a matching `v<version>` tag. The current desktop release workflow publishes the
+Windows installer only; it does not build or publish an Android APK. Never
+create a partial release manually.
 
-Before creating or pushing a release tag, confirm that all four repository
-Actions secrets are configured. If they are absent, stop and ask the maintainer
-to configure them; never commit the keystore or disclose secret values:
+Before building Android APKs, confirm that all four repository Actions secrets
+are configured; never commit the keystore or disclose secret values:
 
 - `ANDROID_KEYSTORE_BASE64`: base64-encoded upload keystore.
 - `ANDROID_KEY_ALIAS`

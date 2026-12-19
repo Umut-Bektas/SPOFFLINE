@@ -18,6 +18,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   credentials out of pull request and manual validation workflows.
 - Cache Flutter and Pub dependencies in CI.
 
+## [1.3.0] - 2026-12-19
+
+### Added
+
+- Screenshot-inspired Windows video rows and a collapsible right-side playlist
+  library in the classic desktop layout.
+- Windows-only release publishing so missing Android signing credentials do
+  not block desktop updates; update checks clearly report when a release has no
+  matching platform asset.
+
 ## [1.1.0] - 2026-12-19
 
 ### Added
