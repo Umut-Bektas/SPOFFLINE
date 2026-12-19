@@ -42,6 +42,15 @@ require an account or network connection. Android imports are stored inside the
 app so they remain available offline; Windows uses the selected local files in
 place.
 
+## Downloads
+
+Latest verified test builds:
+
+- [Windows installer (.exe)](https://github.com/Umut-Bektas/SPOFFLINE/actions/runs/50488839440):
+  download `spoffline-windows-installer`, extract the ZIP, and run setup.
+- [Android APK](https://github.com/Umut-Bektas/SPOFFLINE/actions/runs/50488839440):
+  download `spoffline-android-apk`, extract the ZIP, and install the APK.
+
 Open `app/` for the application and its build instructions. See
 [memory-bank/progress.md](memory-bank/progress.md) for milestone status and
 [INSTRUCTIONS.md](INSTRUCTIONS.md) for the complete product specification.
