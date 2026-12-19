@@ -32,6 +32,10 @@ The APK is written to
 `app/build/app/outputs/flutter-apk/app-release.apk`. The prototype uses
 Flutter's debug signing configuration; configure a private release key before
 publishing it to an app store.
+Language, light/dark mode, and the editable three-color theme are stored on the
+device. Open Options to set primary, accent, and background colors with HEX
+values or RGB sliders, or to manually check for an update. On Android, the app
+opens the official APK download and the user approves the installation.
 
 Windows installer (requires Windows, the Visual Studio C++ desktop workload,
 and Inno Setup 6):
@@ -55,10 +59,10 @@ pushes, pull requests, and manual runs.
 
 ## Publishing updates
 
-The app checks the latest GitHub release at startup. This contacts GitHub and
-requires internet access; no library or playback data is sent, and an
-unavailable connection does not prevent local playback. To publish an update,
-bump the app version in `pubspec.yaml`, push a
+The app checks the latest GitHub release at startup and from Options. This
+contacts GitHub and requires internet access; no library or playback data is
+sent, and an unavailable connection does not prevent local playback. To publish
+an update, bump the app version in `pubspec.yaml`, push a
 matching `v<version>` tag (for example, `v1.1.0`), and let the release workflow
 build and attach `spoffline-windows-setup.exe` and `spoffline-android.apk`.
 

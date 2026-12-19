@@ -9,20 +9,21 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:spoffline/models/media_track.dart';
 import 'package:spoffline/services/local_library.dart';
+import 'package:spoffline/services/player_settings.dart';
 import 'package:spoffline/services/update_service.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({
     required this.library,
-    required this.onThemeChanged,
-    required this.isDark,
+    required this.settings,
+    required this.onSettingsChanged,
     super.key,
   });
 
   final LocalLibrary library;
-  final ValueChanged<bool> onThemeChanged;
-  final bool isDark;
+  final PlayerSettings settings;
+  final Future<void> Function(PlayerSettings) onSettingsChanged;
 
   @override
   State<LibraryScreen> createState() => _LibraryScreenState();
@@ -39,15 +40,14 @@ class _LibraryScreenState extends State<LibraryScreen>
   MediaTrack? _selectedTrack;
   bool _busy = false;
   bool _libraryBusy = false;
+  bool _checkingForUpdates = false;
   Duration _lastQueuedPosition = Duration.zero;
   Future<void> _playbackSaveQueue = Future<void>.value();
-  bool _isTurkish =
-      WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'tr';
 
   static const _skippedUpdateKey = 'updates.skippedVersion';
 
   String _text(String english, String turkish) =>
-      _isTurkish ? turkish : english;
+      widget.settings.isTurkish ? turkish : english;
 
   @override
   void initState() {
@@ -353,13 +353,13 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 
   Future<void> _showOptions() async {
-    var isTurkish = _isTurkish;
-    var isDark = widget.isDark;
-    final options = await showDialog<_PlayerOptions>(
+    var settings = widget.settings;
+    final options = await showDialog<PlayerSettings>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
           title: Text(_text('Options', 'Ayarlar')),
+          scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -374,9 +374,13 @@ class _LibraryScreenState extends State<LibraryScreen>
                   ButtonSegment(value: false, label: Text('English')),
                   ButtonSegment(value: true, label: Text('Türkçe')),
                 ],
-                selected: {isTurkish},
+                selected: {settings.isTurkish},
                 onSelectionChanged: (selection) {
-                  setDialogState(() => isTurkish = selection.first);
+                  setDialogState(
+                    () => settings = settings.copyWith(
+                      isTurkish: selection.first,
+                    ),
+                  );
                 },
               ),
               const SizedBox(height: 20),
@@ -398,11 +402,102 @@ class _LibraryScreenState extends State<LibraryScreen>
                     icon: const Icon(Icons.dark_mode_outlined),
                   ),
                 ],
-                selected: {isDark},
+                selected: {settings.isDark},
                 onSelectionChanged: (selection) {
-                  setDialogState(() => isDark = selection.first);
+                  setDialogState(
+                    () => settings = settings.copyWith(
+                      themeMode: selection.first
+                          ? ThemeMode.dark
+                          : ThemeMode.light,
+                    ),
+                  );
                 },
               ),
+              const SizedBox(height: 20),
+              Text(
+                _text('Three-color theme', 'Üç renkli tema'),
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                _text(
+                  'Choose HEX colors or adjust RGB sliders.',
+                  'HEX renkleri seçin veya RGB kaydırıcılarını ayarlayın.',
+                ),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 8),
+              _buildColorOption(
+                label: _text('Primary', 'Ana renk'),
+                color: settings.primaryColor,
+                onTap: () async {
+                  final color = await _pickThemeColor(
+                    settings.primaryColor,
+                    _text('Primary color', 'Ana renk'),
+                  );
+                  if (color != null) {
+                    setDialogState(
+                      () => settings = settings.copyWith(primaryColor: color),
+                    );
+                  }
+                },
+              ),
+              _buildColorOption(
+                label: _text('Accent', 'Vurgu'),
+                color: settings.accentColor,
+                onTap: () async {
+                  final color = await _pickThemeColor(
+                    settings.accentColor,
+                    _text('Accent color', 'Vurgu rengi'),
+                  );
+                  if (color != null) {
+                    setDialogState(
+                      () => settings = settings.copyWith(accentColor: color),
+                    );
+                  }
+                },
+              ),
+              _buildColorOption(
+                label: _text('Background', 'Arka plan'),
+                color: settings.backgroundColor,
+                onTap: () async {
+                  final color = await _pickThemeColor(
+                    settings.backgroundColor,
+                    _text('Background color', 'Arka plan rengi'),
+                  );
+                  if (color != null) {
+                    setDialogState(
+                      () =>
+                          settings = settings.copyWith(backgroundColor: color),
+                    );
+                  }
+                },
+              ),
+              const SizedBox(height: 16),
+              if (Platform.isWindows || Platform.isAndroid)
+                OutlinedButton.icon(
+                  onPressed: _checkingForUpdates
+                      ? null
+                      : () {
+                          Navigator.pop(context);
+                          unawaited(_checkForUpdates(manual: true));
+                        },
+                  icon: _checkingForUpdates
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.system_update_alt),
+                  label: Text(
+                    _checkingForUpdates
+                        ? _text(
+                            'Checking for updates',
+                            'Güncellemeler denetleniyor',
+                          )
+                        : _text('Check for updates', 'Güncellemeleri denetle'),
+                  ),
+                ),
             ],
           ),
           actions: [
@@ -411,10 +506,7 @@ class _LibraryScreenState extends State<LibraryScreen>
               child: Text(_text('Cancel', 'İptal')),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(
-                context,
-                _PlayerOptions(isTurkish: isTurkish, isDark: isDark),
-              ),
+              onPressed: () => Navigator.pop(context, settings),
               child: Text(_text('Apply', 'Uygula')),
             ),
           ],
@@ -423,12 +515,58 @@ class _LibraryScreenState extends State<LibraryScreen>
     );
     if (options == null || !mounted) return;
 
-    setState(() => _isTurkish = options.isTurkish);
-    widget.onThemeChanged(options.isDark);
+    try {
+      await widget.onSettingsChanged(options);
+    } catch (error) {
+      if (mounted) {
+        _showMessage(
+          _text(
+            'Could not save settings: $error',
+            'Ayarlar kaydedilemedi: $error',
+          ),
+        );
+      }
+    }
   }
 
-  Future<void> _checkForUpdates() async {
+  Widget _buildColorOption({
+    required String label,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      title: Text(label),
+      trailing: OutlinedButton(
+        onPressed: onTap,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircleAvatar(backgroundColor: color, radius: 9),
+            const SizedBox(width: 8),
+            Text(_colorHex(color)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<Color?> _pickThemeColor(Color initialColor, String title) {
+    return showDialog<Color>(
+      context: context,
+      builder: (context) => _ColorPickerDialog(
+        initialColor: initialColor,
+        title: title,
+        isTurkish: widget.settings.isTurkish,
+      ),
+    );
+  }
+
+  Future<void> _checkForUpdates({bool manual = false}) async {
     if (!Platform.isWindows && !Platform.isAndroid) return;
+    if (_checkingForUpdates) return;
+    setState(() => _checkingForUpdates = true);
 
     try {
       final packageInfo = await PackageInfo.fromPlatform();
@@ -439,11 +577,30 @@ class _LibraryScreenState extends State<LibraryScreen>
         currentVersion: packageInfo.version,
         assetName: assetName,
       );
-      if (update == null || !mounted) return;
+      if (update == null) {
+        if (manual && mounted) {
+          _showMessage(
+            _text(
+              'You are using the latest version.',
+              'En güncel sürümü kullanıyorsunuz.',
+            ),
+          );
+        }
+        return;
+      }
+      if (!mounted) return;
 
       final preferences = await SharedPreferences.getInstance();
-      if (!mounted ||
-          preferences.getString(_skippedUpdateKey) == update.version) {
+      if (!mounted) return;
+      if (preferences.getString(_skippedUpdateKey) == update.version) {
+        if (manual) {
+          _showMessage(
+            _text(
+              'Version ${update.version} is currently skipped.',
+              '${update.version} sürümü şu anda atlanıyor.',
+            ),
+          );
+        }
         return;
       }
 
@@ -453,8 +610,8 @@ class _LibraryScreenState extends State<LibraryScreen>
           title: Text(_text('Update available', 'Güncelleme mevcut')),
           content: Text(
             _text(
-              'spoffline ${update.version} is available. You are using ${packageInfo.version}. Open the official download to install it?',
-              'spoffline ${update.version} sürümü hazır. ${packageInfo.version} sürümünü kullanıyorsunuz. Yüklemek için resmi indirme sayfası açılsın mı?',
+              'spoffline ${update.version} is available. You are using ${packageInfo.version}. Open the official download to install it? On Android, download the APK and approve the update when prompted.',
+              'spoffline ${update.version} sürümü hazır. ${packageInfo.version} sürümünü kullanıyorsunuz. Resmi indirme açılsın mı? Android\'de APK dosyasını indirip istendiğinde güncellemeyi onaylayın.',
             ),
           ),
           actions: [
@@ -502,6 +659,8 @@ class _LibraryScreenState extends State<LibraryScreen>
           ),
         );
       }
+    } finally {
+      if (mounted) setState(() => _checkingForUpdates = false);
     }
   }
 
@@ -922,9 +1081,147 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 }
 
-class _PlayerOptions {
-  const _PlayerOptions({required this.isTurkish, required this.isDark});
+String _colorHex(Color color) =>
+    '#${color.toARGB32().toRadixString(16).substring(2).toUpperCase()}';
 
+class _ColorPickerDialog extends StatefulWidget {
+  const _ColorPickerDialog({
+    required this.initialColor,
+    required this.title,
+    required this.isTurkish,
+  });
+
+  final Color initialColor;
+  final String title;
   final bool isTurkish;
-  final bool isDark;
+
+  @override
+  State<_ColorPickerDialog> createState() => _ColorPickerDialogState();
+}
+
+class _ColorPickerDialogState extends State<_ColorPickerDialog> {
+  late final TextEditingController _hexController;
+  late Color _color;
+  bool _isValidHex = true;
+
+  int get _red => (_color.toARGB32() >> 16) & 0xFF;
+  int get _green => (_color.toARGB32() >> 8) & 0xFF;
+  int get _blue => _color.toARGB32() & 0xFF;
+
+  @override
+  void initState() {
+    super.initState();
+    _color = widget.initialColor;
+    _hexController = TextEditingController(
+      text: _colorHex(widget.initialColor).substring(1),
+    );
+  }
+
+  @override
+  void dispose() {
+    _hexController.dispose();
+    super.dispose();
+  }
+
+  void _updateColor(Color color) {
+    setState(() {
+      _color = color;
+      _isValidHex = true;
+      _hexController.value = TextEditingValue(
+        text: _colorHex(color).substring(1),
+        selection: TextSelection.collapsed(offset: _colorHex(color).length - 1),
+      );
+    });
+  }
+
+  void _updateFromHex(String value) {
+    final hex = value.trim().replaceFirst('#', '');
+    final parsed = hex.length == 6 ? int.tryParse(hex, radix: 16) : null;
+    setState(() {
+      _isValidHex = parsed != null;
+      if (parsed != null) _color = Color(0xFF000000 | parsed);
+    });
+  }
+
+  void _updateChannel(int channel, double value) {
+    final components = [_red, _green, _blue];
+    components[channel] = value.round();
+    _updateColor(
+      Color.fromARGB(255, components[0], components[1], components[2]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isTurkish = widget.isTurkish;
+    return AlertDialog(
+      title: Text(widget.title),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _hexController,
+              decoration: InputDecoration(
+                labelText: 'HEX',
+                prefixText: '#',
+                errorText: _isValidHex
+                    ? null
+                    : isTurkish
+                    ? '6 haneli HEX renk girin'
+                    : 'Enter a 6-digit HEX color',
+              ),
+              maxLength: 6,
+              onChanged: _updateFromHex,
+            ),
+            _buildChannelSlider(label: 'R', value: _red, channel: 0),
+            _buildChannelSlider(label: 'G', value: _green, channel: 1),
+            _buildChannelSlider(label: 'B', value: _blue, channel: 2),
+            const SizedBox(height: 8),
+            Container(
+              height: 36,
+              decoration: BoxDecoration(
+                color: _color,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(isTurkish ? 'İptal' : 'Cancel'),
+        ),
+        FilledButton(
+          onPressed: _isValidHex ? () => Navigator.pop(context, _color) : null,
+          child: Text(isTurkish ? 'Uygula' : 'Apply'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildChannelSlider({
+    required String label,
+    required int value,
+    required int channel,
+  }) {
+    return Row(
+      children: [
+        SizedBox(width: 28, child: Text('$label $value')),
+        Expanded(
+          child: Slider(
+            value: value.toDouble(),
+            max: 255,
+            divisions: 255,
+            onChanged: (value) => _updateChannel(channel, value),
+          ),
+        ),
+      ],
+    );
+  }
 }

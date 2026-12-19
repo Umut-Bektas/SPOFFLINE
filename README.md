@@ -41,8 +41,11 @@ persistent library, and responsive English/Turkish controls. It does not
 require an account or network connection. Android imports are stored inside the
 app so they remain available offline; Windows uses the selected local files in
 place. Language and light/dark theme are available under Options. On startup,
-the app checks GitHub Releases for an update; this check needs internet access,
-but does not block local playback.
+the app checks GitHub Releases for an update, and users can check again from
+Options. The Easy theme builder offers editable primary, accent, and background
+colors using HEX values and RGB sliders. Language and theme settings persist
+locally. Update checks need internet access but do not block local playback;
+Android downloads the official APK and asks the user to approve installation.
 
 ## Downloads
 

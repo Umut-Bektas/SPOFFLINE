@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:spoffline/screens/library_screen.dart';
 import 'package:spoffline/services/local_library.dart';
+import 'package:spoffline/services/player_settings.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -17,80 +18,115 @@ class SpofflineApp extends StatefulWidget {
 }
 
 class _SpofflineAppState extends State<SpofflineApp> {
-  late Future<LocalLibrary> _libraryFuture;
-  ThemeMode _themeMode = ThemeMode.dark;
+  late Future<_StartupData> _startupFuture;
+  PlayerSettings? _settings;
+  final _defaultSettings = PlayerSettings.defaults(
+    isTurkish:
+        WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'tr',
+  );
 
   @override
   void initState() {
     super.initState();
-    _libraryFuture = LocalLibrary.create();
+    _startupFuture = _loadStartup();
   }
 
   void _retry() {
     setState(() {
-      _libraryFuture = LocalLibrary.create();
+      _startupFuture = _loadStartup();
     });
   }
 
-  void _setTheme(bool isDark) {
-    setState(() {
-      _themeMode = isDark ? ThemeMode.dark : ThemeMode.light;
-    });
+  Future<void> _saveSettings(PlayerSettings settings) async {
+    await settings.save();
+    if (mounted) {
+      setState(() => _settings = settings);
+    }
+  }
+
+  Future<_StartupData> _loadStartup() async {
+    final settings = await PlayerSettings.load();
+    _settings = settings;
+    final library = await LocalLibrary.create();
+    return _StartupData(library: library, settings: settings);
   }
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'spoffline',
-      debugShowCheckedModeBanner: false,
-      theme: _buildTheme(Brightness.light),
-      darkTheme: _buildTheme(Brightness.dark),
-      themeMode: _themeMode,
-      home: FutureBuilder<LocalLibrary>(
-        future: _libraryFuture,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return _StartupError(onRetry: _retry);
-          }
-          if (!snapshot.hasData) {
-            return const Scaffold(
-              body: Center(child: CircularProgressIndicator()),
-            );
-          }
-          return LibraryScreen(
-            library: snapshot.requireData,
-            onThemeChanged: _setTheme,
-            isDark: _themeMode == ThemeMode.dark,
-          );
-        },
-      ),
+    return FutureBuilder<_StartupData>(
+      future: _startupFuture,
+      builder: (context, snapshot) {
+        final settings =
+            _settings ?? snapshot.data?.settings ?? _defaultSettings;
+        return MaterialApp(
+          title: 'spoffline',
+          debugShowCheckedModeBanner: false,
+          theme: _buildTheme(Brightness.light, settings),
+          darkTheme: _buildTheme(Brightness.dark, settings),
+          themeMode: settings.themeMode,
+          home: Builder(
+            builder: (context) {
+              if (snapshot.hasError) {
+                return _StartupError(onRetry: _retry);
+              }
+              if (!snapshot.hasData) {
+                return const Scaffold(
+                  body: Center(child: CircularProgressIndicator()),
+                );
+              }
+              return LibraryScreen(
+                library: snapshot.requireData.library,
+                settings: settings,
+                onSettingsChanged: _saveSettings,
+              );
+            },
+          ),
+        );
+      },
     );
   }
 }
 
-ThemeData _buildTheme(Brightness brightness) {
+class _StartupData {
+  const _StartupData({required this.library, required this.settings});
+
+  final LocalLibrary library;
+  final PlayerSettings settings;
+}
+
+ThemeData _buildTheme(Brightness brightness, PlayerSettings settings) {
   final isDark = brightness == Brightness.dark;
-  final foreground = isDark ? Colors.white : Colors.black;
-  final background = isDark
-      ? const Color(0xFF090909)
-      : const Color(0xFFF5F5F5);
-  final scheme = ColorScheme.fromSeed(
-    seedColor: foreground,
-    brightness: brightness,
-  ).copyWith(
-    primary: foreground,
-    onPrimary: background,
-    secondary: foreground,
-    onSecondary: background,
-    surface: isDark ? const Color(0xFF111111) : Colors.white,
+  final background = settings.backgroundColor;
+  final surfaceTint = isDark ? Colors.white : Colors.black;
+  final surfaceTintValue = surfaceTint.toARGB32();
+  final surface = Color.alphaBlend(
+    Color.fromARGB(
+      10,
+      (surfaceTintValue >> 16) & 0xFF,
+      (surfaceTintValue >> 8) & 0xFF,
+      surfaceTintValue & 0xFF,
+    ),
+    background,
   );
+  final scheme =
+      ColorScheme.fromSeed(
+        seedColor: settings.primaryColor,
+        brightness: brightness,
+      ).copyWith(
+        primary: settings.primaryColor,
+        onPrimary: _onColor(settings.primaryColor),
+        secondary: settings.accentColor,
+        onSecondary: _onColor(settings.accentColor),
+        surface: surface,
+        onSurface: _onColor(surface),
+      );
 
   return ThemeData(
     colorScheme: scheme,
     scaffoldBackgroundColor: background,
     appBarTheme: AppBarTheme(
       backgroundColor: background,
-      foregroundColor: foreground,
+      foregroundColor: settings.primaryColor,
       elevation: 0,
       surfaceTintColor: Colors.transparent,
     ),
@@ -98,6 +134,9 @@ ThemeData _buildTheme(Brightness brightness) {
     useMaterial3: true,
   );
 }
+
+Color _onColor(Color color) =>
+    color.computeLuminance() > 0.5 ? Colors.black : Colors.white;
 
 class _StartupError extends StatelessWidget {
   const _StartupError({required this.onRetry});
@@ -116,7 +155,7 @@ class _StartupError extends StatelessWidget {
               const Icon(Icons.error_outline, size: 40),
               const SizedBox(height: 12),
               const Text(
-                'Could not open the local library.',
+                'Could not initialize spoffline.',
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 16),

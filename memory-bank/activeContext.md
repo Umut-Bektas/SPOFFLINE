@@ -9,9 +9,11 @@ successfully built on the Windows CI runner; it cannot be compiled on this
 Linux host.
 Remote APIs and other nonessential planned features are not part of this
 prototype.
-The app now offers language/theme controls under Options and checks GitHub
-Releases on startup. Versioned release publishing requires a configured
-Android signing keystore in GitHub Actions secrets.
+The app now persists language/theme settings, provides an Easy three-color
+HEX/RGB theme builder, and checks GitHub Releases at startup and on demand from
+Options. Android opens the trusted release APK for user-approved installation.
+Versioned release publishing requires a configured Android signing keystore in
+GitHub Actions secrets.
 
 ## Confirmed decisions
 
