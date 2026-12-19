@@ -13,6 +13,8 @@
   Android private-copy storage, and Windows folder scanning implemented.
 - [x] MVP UI: responsive player/library layout and initial English/Turkish
   interface implemented.
+- [x] MVP settings and update flow: language/theme options, startup GitHub
+  release checks, update opt-out per version, and version-tag release workflow.
 - [x] Android release APK built locally and APK signature/package metadata
   verified; the prototype uses debug signing only.
 - [x] Single-file Windows setup installer built with Inno Setup on the Windows
@@ -34,6 +36,8 @@
   additional languages.
 - [ ] Verification: tests, accessibility, security review of theme isolation,
   and platform validation.
+- [ ] Release setup: configure the Android signing keystore secrets in GitHub
+  Actions before publishing versioned update releases.
 
 ## Explicit constraint
 

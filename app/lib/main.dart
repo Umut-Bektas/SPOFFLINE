@@ -32,11 +32,9 @@ class _SpofflineAppState extends State<SpofflineApp> {
     });
   }
 
-  void _toggleTheme() {
+  void _setTheme(bool isDark) {
     setState(() {
-      _themeMode = _themeMode == ThemeMode.dark
-          ? ThemeMode.light
-          : ThemeMode.dark;
+      _themeMode = isDark ? ThemeMode.dark : ThemeMode.light;
     });
   }
 
@@ -61,7 +59,7 @@ class _SpofflineAppState extends State<SpofflineApp> {
           }
           return LibraryScreen(
             library: snapshot.requireData,
-            onToggleTheme: _toggleTheme,
+            onThemeChanged: _setTheme,
             isDark: _themeMode == ThemeMode.dark,
           );
         },

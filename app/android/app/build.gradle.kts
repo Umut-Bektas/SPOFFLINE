@@ -4,6 +4,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val releaseKeyStorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+val releaseSigningConfigured = !releaseKeyStorePath.isNullOrBlank() &&
+    !System.getenv("ANDROID_STORE_PASSWORD").isNullOrBlank() &&
+    !System.getenv("ANDROID_KEY_ALIAS").isNullOrBlank() &&
+    !System.getenv("ANDROID_KEY_PASSWORD").isNullOrBlank()
+
 android {
     namespace = "dev.spoffline.spoffline"
     compileSdk = flutter.compileSdkVersion
@@ -29,11 +35,24 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            create("appRelease") {
+                storeFile = file(releaseKeyStorePath!!)
+                storePassword = System.getenv("ANDROID_STORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (releaseSigningConfigured) {
+                signingConfigs.getByName("appRelease")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

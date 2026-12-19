@@ -40,7 +40,9 @@ The first prototype focuses on local MP3/MP4 files, offline playback, a
 persistent library, and responsive English/Turkish controls. It does not
 require an account or network connection. Android imports are stored inside the
 app so they remain available offline; Windows uses the selected local files in
-place.
+place. Language and light/dark theme are available under Options. On startup,
+the app checks GitHub Releases for an update; this check needs internet access,
+but does not block local playback.
 
 ## Downloads
 

@@ -45,7 +45,27 @@ shortcut, and offers an optional desktop shortcut. The installed files can be
 removed using Windows' installed-apps settings.
 
 The installer is not code-signed, so Windows SmartScreen may show a warning
-for testers. The GitHub Actions workflow builds and uploads the installer on
-pushes, pull requests, and manual runs. Download the
-`spoffline-windows-installer` artifact, extract the artifact ZIP, and share the
-`spoffline-setup-<version>.exe` file with testers.
+for testers. The GitHub Actions workflow builds and uploads installers/APKs on
+pushes, pull requests, and manual runs.
+
+## Publishing updates
+
+The app checks the latest GitHub release at startup. This contacts GitHub and
+requires internet access; no library or playback data is sent, and an
+unavailable connection does not prevent local playback. To publish an update,
+bump the app version in `pubspec.yaml`, push a
+matching `v<version>` tag (for example, `v1.1.0`), and let the release workflow
+build and attach `spoffline-windows-setup.exe` and `spoffline-android.apk`.
+
+Before publishing Android updates, configure these repository Actions secrets
+with the same private signing key for every release:
+
+- `ANDROID_KEYSTORE_BASE64`: base64-encoded upload keystore.
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+- `ANDROID_STORE_PASSWORD`
+
+Tag builds fail if these secrets are missing. Keep the keystore and passwords
+private and backed up; Android only accepts in-place updates signed with the
+same key. Non-tag test APKs continue to use debug signing and cannot be
+upgraded in place to the signed release APK.

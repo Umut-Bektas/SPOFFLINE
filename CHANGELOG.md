@@ -12,8 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Flutter MVP for accountless local MP3/MP4 playback on Windows and Android.
 - Persistent library with queue navigation, seeking, file removal, and Windows
   folder scanning; Android imports are copied to app-private storage.
-- Responsive English/Turkish UI, an Inno Setup Windows installer, and Android
-  APK CI build artifacts.
+- Responsive English/Turkish UI with light/dark options, an Inno Setup Windows
+  installer, and Android APK CI build artifacts.
+- Startup update checks with a skip-version option and GitHub release downloads
+  for Windows and Android.
 
 ## [0.1.0-foundation] - 2026-12-19
 

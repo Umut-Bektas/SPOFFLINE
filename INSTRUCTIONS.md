@@ -145,6 +145,8 @@ Never commit secrets or ship private credentials in binaries.
 
 - Follow the repository's existing conventions and keep changes scoped to the
   active milestone.
+- Startup update checks must be non-blocking, send no library/playback data,
+  and ask before opening an update download; users can skip a release version.
 - Make failures explicit; do not silently disguise unavailable services or
   unsupported download permissions.
 - Add focused tests for behavior introduced or fixed and run the narrowest

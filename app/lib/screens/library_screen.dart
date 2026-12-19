@@ -5,19 +5,23 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:spoffline/models/media_track.dart';
 import 'package:spoffline/services/local_library.dart';
+import 'package:spoffline/services/update_service.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({
     required this.library,
-    required this.onToggleTheme,
+    required this.onThemeChanged,
     required this.isDark,
     super.key,
   });
 
   final LocalLibrary library;
-  final VoidCallback onToggleTheme;
+  final ValueChanged<bool> onThemeChanged;
   final bool isDark;
 
   @override
@@ -36,6 +40,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
   bool _isTurkish =
       WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'tr';
 
+  static const _skippedUpdateKey = 'updates.skippedVersion';
+
   String _text(String english, String turkish) =>
       _isTurkish ? turkish : english;
 
@@ -51,6 +57,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
       if (mounted) {
         _showMessage(_text('Playback error: $error', 'Oynatma hatası: $error'));
       }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_checkForUpdates());
     });
   }
 
@@ -213,54 +222,219 @@ class _LibraryScreenState extends State<LibraryScreen> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Future<void> _showOptions() async {
+    var isTurkish = _isTurkish;
+    var isDark = widget.isDark;
+    final options = await showDialog<_PlayerOptions>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(_text('Options', 'Ayarlar')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                _text('Language', 'Dil'),
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              const SizedBox(height: 8),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: false, label: Text('English')),
+                  ButtonSegment(value: true, label: Text('Türkçe')),
+                ],
+                selected: {isTurkish},
+                onSelectionChanged: (selection) {
+                  setDialogState(() => isTurkish = selection.first);
+                },
+              ),
+              const SizedBox(height: 20),
+              Text(
+                _text('Theme', 'Tema'),
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              const SizedBox(height: 8),
+              SegmentedButton<bool>(
+                segments: [
+                  ButtonSegment(
+                    value: false,
+                    label: Text(_text('Light', 'Açık')),
+                    icon: const Icon(Icons.light_mode_outlined),
+                  ),
+                  ButtonSegment(
+                    value: true,
+                    label: Text(_text('Dark', 'Koyu')),
+                    icon: const Icon(Icons.dark_mode_outlined),
+                  ),
+                ],
+                selected: {isDark},
+                onSelectionChanged: (selection) {
+                  setDialogState(() => isDark = selection.first);
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(_text('Cancel', 'İptal')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(
+                context,
+                _PlayerOptions(isTurkish: isTurkish, isDark: isDark),
+              ),
+              child: Text(_text('Apply', 'Uygula')),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (options == null || !mounted) return;
+
+    setState(() => _isTurkish = options.isTurkish);
+    widget.onThemeChanged(options.isDark);
+  }
+
+  Future<void> _checkForUpdates() async {
+    if (!Platform.isWindows && !Platform.isAndroid) return;
+
+    try {
+      final packageInfo = await PackageInfo.fromPlatform();
+      final assetName = Platform.isWindows
+          ? 'spoffline-windows-setup.exe'
+          : 'spoffline-android.apk';
+      final update = await UpdateService().checkForUpdate(
+        currentVersion: packageInfo.version,
+        assetName: assetName,
+      );
+      if (update == null || !mounted) return;
+
+      final preferences = await SharedPreferences.getInstance();
+      if (!mounted ||
+          preferences.getString(_skippedUpdateKey) == update.version) {
+        return;
+      }
+
+      final shouldInstall = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(_text('Update available', 'Güncelleme mevcut')),
+          content: Text(
+            _text(
+              'spoffline ${update.version} is available. You are using ${packageInfo.version}. Open the official download to install it?',
+              'spoffline ${update.version} sürümü hazır. ${packageInfo.version} sürümünü kullanıyorsunuz. Yüklemek için resmi indirme sayfası açılsın mı?',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(_text('Skip this version', 'Bu sürümü atla')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(_text('Install update', 'Güncellemeyi yükle')),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || shouldInstall == null) return;
+      if (!shouldInstall) {
+        final saved = await preferences.setString(
+          _skippedUpdateKey,
+          update.version,
+        );
+        if (!saved) {
+          throw StateError('The skipped update preference could not be saved.');
+        }
+        return;
+      }
+
+      final launched = await launchUrl(
+        update.downloadUri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!launched && mounted) {
+        _showMessage(
+          _text(
+            'Could not open the update download.',
+            'Güncelleme indirme sayfası açılamadı.',
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        _showMessage(
+          _text(
+            'Update check failed: $error',
+            'Güncelleme denetlenemedi: $error',
+          ),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width >= 900;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final compactHeader = screenWidth < 420;
+    final wide = screenWidth >= 900;
     final playerCard = _buildPlayerCard();
     final libraryPanel = _buildLibraryPanel();
 
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: 76,
+        titleSpacing: 20,
         title: Row(
           children: [
             Container(
-              width: 32,
-              height: 32,
+              width: 38,
+              height: 38,
               decoration: BoxDecoration(
                 color: Theme.of(context).colorScheme.primary,
-                borderRadius: BorderRadius.circular(9),
+                borderRadius: BorderRadius.circular(11),
               ),
               child: Icon(
                 Icons.graphic_eq_rounded,
-                size: 20,
+                size: 22,
                 color: Theme.of(context).colorScheme.onPrimary,
               ),
             ),
-            const SizedBox(width: 10),
-            const Text(
-              'spoffline',
-              style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: 0.2),
+            const SizedBox(width: 12),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'spoffline',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+                if (!compactHeader)
+                  Text(
+                    _text('LOCAL MEDIA PLAYER', 'YEREL MEDYA OYNATICI'),
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      letterSpacing: 1.1,
+                    ),
+                  ),
+              ],
             ),
           ],
         ),
         actions: [
-          IconButton(
-            tooltip: _text(
-              widget.isDark ? 'Switch to light set' : 'Switch to dark set',
-              widget.isDark ? 'Açık görünüme geç' : 'Koyu görünüme geç',
-            ),
-            onPressed: widget.onToggleTheme,
-            icon: Icon(
-              widget.isDark
-                  ? Icons.light_mode_outlined
-                  : Icons.dark_mode_outlined,
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            child: OutlinedButton.icon(
+              onPressed: _showOptions,
+              icon: const Icon(Icons.tune_rounded, size: 18),
+              label: Text(_text('Options', 'Ayarlar')),
             ),
           ),
-          TextButton(
-            onPressed: () => setState(() => _isTurkish = !_isTurkish),
-            child: Text(_isTurkish ? 'TR' : 'EN'),
-          ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 16),
         ],
       ),
       body: Center(
@@ -617,4 +791,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final hours = duration.inHours;
     return hours > 0 ? '$hours:$minutes:$seconds' : '$minutes:$seconds';
   }
+}
+
+class _PlayerOptions {
+  const _PlayerOptions({required this.isTurkish, required this.isDark});
+
+  final bool isTurkish;
+  final bool isDark;
 }
