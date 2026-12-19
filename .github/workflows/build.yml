@@ -32,8 +32,8 @@ jobs:
           flutter pub get
           flutter analyze
           flutter test
-      - name: Prepare Android release signing key
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Prepare Android signing key
+        id: android-signing
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -42,19 +42,26 @@ jobs:
           ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
         run: |
           if [[ -z "$ANDROID_KEYSTORE_BASE64" || -z "$ANDROID_KEY_ALIAS" || -z "$ANDROID_KEY_PASSWORD" || -z "$ANDROID_STORE_PASSWORD" ]]; then
-            echo "Configure all Android signing secrets before publishing a release." >&2
-            exit 1
+            if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+              echo "Configure all Android signing secrets before publishing a release." >&2
+              exit 1
+            fi
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "APK build skipped: configure the Android signing secrets to produce an APK that can update previous builds." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
           keystore="$RUNNER_TEMP/spoffline-release.jks"
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
           echo "ANDROID_KEYSTORE_PATH=$keystore" >> "$GITHUB_ENV"
+          echo "configured=true" >> "$GITHUB_OUTPUT"
       - name: Build APK
+        if: steps.android-signing.outputs.configured == 'true'
         working-directory: app
         env:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
-        run: flutter build apk --release
+        run: flutter build apk --release --build-number "$((GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT))"
       - name: Read app version
         id: app_version
         working-directory: app
@@ -67,6 +74,7 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
+        if: steps.android-signing.outputs.configured == 'true'
         with:
           name: spoffline-android-apk-v${{ steps.app_version.outputs.version }}-build-${{ github.run_number }}
           path: app/build/app/outputs/flutter-apk/app-release.apk

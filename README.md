@@ -49,14 +49,17 @@ Android downloads the official APK and asks the user to approve installation.
 
 ## Downloads
 
-Latest test builds are listed on the
+Latest successful test builds are listed on the
 [Build Windows and Android workflow page](https://github.com/Umut-Bektas/SPOFFLINE/actions/workflows/build.yml).
 Open the newest successful `main` run and download the versioned artifact:
 
 - `spoffline-windows-installer-v<version>-build-<run>`: extract the ZIP and run
   the setup executable.
 - `spoffline-android-apk-v<version>-build-<run>`: extract the ZIP and install
-  the APK.
+  the APK. APK artifacts are created only after the persistent Android signing
+  key is configured in repository Actions secrets. Earlier test APKs used
+  temporary signing keys and must be uninstalled before installing a
+  persistently signed build.
 
 Open `app/` for the application and its build instructions. See
 [memory-bank/progress.md](memory-bank/progress.md) for milestone status and

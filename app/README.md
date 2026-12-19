@@ -30,8 +30,8 @@ flutter build apk --release
 
 The APK is written to
 `app/build/app/outputs/flutter-apk/app-release.apk`. The prototype uses
-Flutter's debug signing configuration; configure a private release key before
-publishing it to an app store.
+Flutter's debug signing configuration when built locally. Locally built APKs
+cannot update the persistently signed APKs produced by CI.
 Language, light/dark mode, and the editable three-color theme are stored on the
 device. Open Options to set primary, accent, and background colors with HEX
 values or RGB sliders, or to manually check for an update. On Android, the app
@@ -54,9 +54,11 @@ shortcut, and offers an optional desktop shortcut. The installed files can be
 removed using Windows' installed-apps settings.
 
 The installer is not code-signed, so Windows SmartScreen may show a warning
-for testers. The GitHub Actions workflow builds and uploads installers/APKs on
-pushes, pull requests, and manual runs. Artifact names include the app version
-and workflow run number, for example
+for testers. The GitHub Actions workflow builds and uploads installers on
+pushes, pull requests, and manual runs. Android APK artifacts are created only
+when the persistent signing key is configured; this is required for subsequent
+APK builds to install as updates instead of being rejected as a different app.
+Artifact names include the app version and workflow run number, for example
 `spoffline-windows-installer-v1.1.0-build-10`.
 
 ## Publishing updates
@@ -68,15 +70,31 @@ an update, bump the app version in `pubspec.yaml`, push a
 matching `v<version>` tag (for example, `v1.1.0`), and let the release workflow
 build and attach `spoffline-windows-setup.exe` and `spoffline-android.apk`.
 
-Before publishing Android updates, configure these repository Actions secrets
-with the same private signing key for every release:
+Before building downloadable Android APKs or publishing Android updates,
+configure these repository Actions secrets with one persistent private signing
+key. Never commit the keystore to the repository:
 
 - `ANDROID_KEYSTORE_BASE64`: base64-encoded upload keystore.
 - `ANDROID_KEY_ALIAS`
 - `ANDROID_KEY_PASSWORD`
 - `ANDROID_STORE_PASSWORD`
 
-Tag builds fail if these secrets are missing. Keep the keystore and passwords
-private and backed up; Android only accepts in-place updates signed with the
-same key. Non-tag test APKs continue to use debug signing and cannot be
-upgraded in place to the signed release APK.
+Generate the key locally with `keytool`, then add its base64-encoded keystore
+and credentials as repository Actions secrets. For example:
+
+```sh
+keytool -genkeypair -v -keystore spoffline-upload.jks -keyalg RSA \
+  -keysize 2048 -validity 10000 -alias spoffline
+base64 -w 0 spoffline-upload.jks | gh secret set ANDROID_KEYSTORE_BASE64 \
+  --repo Umut-Bektas/SPOFFLINE
+gh secret set ANDROID_KEY_ALIAS --repo Umut-Bektas/SPOFFLINE
+gh secret set ANDROID_KEY_PASSWORD --repo Umut-Bektas/SPOFFLINE
+gh secret set ANDROID_STORE_PASSWORD --repo Umut-Bektas/SPOFFLINE
+```
+
+The `gh secret set` commands read each value from standard input. Keep the
+keystore and passwords private and backed up; Android only accepts in-place
+updates signed with the same key. Previously distributed CI test APKs used
+temporary debug keys and cannot be updated in place; uninstall one of those
+once before installing the first APK signed with this persistent key. That
+uninstall removes app-private media and settings.
