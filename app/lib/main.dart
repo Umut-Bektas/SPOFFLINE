@@ -61,8 +61,8 @@ class _SpofflineAppState extends State<SpofflineApp> {
         return MaterialApp(
           title: 'spoffline',
           debugShowCheckedModeBanner: false,
-          theme: _buildTheme(Brightness.light, settings),
-          darkTheme: _buildTheme(Brightness.dark, settings),
+          theme: buildPlayerTheme(Brightness.light, settings),
+          darkTheme: buildPlayerTheme(Brightness.dark, settings),
           themeMode: settings.themeMode,
           home: Builder(
             builder: (context) {
@@ -94,7 +94,7 @@ class _StartupData {
   final PlayerSettings settings;
 }
 
-ThemeData _buildTheme(Brightness brightness, PlayerSettings settings) {
+ThemeData buildPlayerTheme(Brightness brightness, PlayerSettings settings) {
   final isDark = brightness == Brightness.dark;
   final background = settings.backgroundColor;
   final surfaceTint = isDark ? Colors.white : Colors.black;
@@ -108,6 +108,14 @@ ThemeData _buildTheme(Brightness brightness, PlayerSettings settings) {
     ),
     background,
   );
+  final surfaceForeground = _onColor(surface);
+  final textTheme = ThemeData(
+    brightness: brightness,
+    useMaterial3: true,
+  ).textTheme.apply(
+    bodyColor: surfaceForeground,
+    displayColor: surfaceForeground,
+  );
   final scheme =
       ColorScheme.fromSeed(
         seedColor: settings.primaryColor,
@@ -118,15 +126,22 @@ ThemeData _buildTheme(Brightness brightness, PlayerSettings settings) {
         secondary: settings.accentColor,
         onSecondary: _onColor(settings.accentColor),
         surface: surface,
-        onSurface: _onColor(surface),
+        onSurface: surfaceForeground,
+        onSurfaceVariant: surfaceForeground,
+        surfaceContainerLowest: surface,
+        surfaceContainerLow: surface,
+        surfaceContainer: surface,
+        surfaceContainerHigh: surface,
+        surfaceContainerHighest: surface,
       );
 
   return ThemeData(
     colorScheme: scheme,
+    textTheme: textTheme,
     scaffoldBackgroundColor: background,
     appBarTheme: AppBarTheme(
       backgroundColor: background,
-      foregroundColor: settings.primaryColor,
+      foregroundColor: surfaceForeground,
       elevation: 0,
       surfaceTintColor: Colors.transparent,
     ),
@@ -135,8 +150,12 @@ ThemeData _buildTheme(Brightness brightness, PlayerSettings settings) {
   );
 }
 
-Color _onColor(Color color) =>
-    color.computeLuminance() > 0.5 ? Colors.black : Colors.white;
+Color _onColor(Color color) {
+  final luminance = color.computeLuminance();
+  final blackContrast = (luminance + 0.05) / 0.05;
+  final whiteContrast = 1.05 / (luminance + 0.05);
+  return blackContrast >= whiteContrast ? Colors.black : Colors.white;
+}
 
 class _StartupError extends StatelessWidget {
   const _StartupError({required this.onRetry});

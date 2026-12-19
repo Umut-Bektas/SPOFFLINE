@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   folder scanning; Android imports are copied to app-private storage.
 - Responsive English/Turkish UI with persistent language and theme settings,
   light/dark mode, and a three-color HEX/RGB theme builder.
+- Contrast-aware text and surfaces for custom light and dark palettes.
 - Startup and manual update checks with a skip-version option and GitHub release
   downloads for Windows and Android.
 - Inno Setup Windows installer and Android APK CI build artifacts.

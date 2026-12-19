@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:spoffline/main.dart' as app;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:spoffline/services/player_settings.dart';
 
@@ -40,4 +41,28 @@ void main() {
       expect(customLight.backgroundColor, defaults.backgroundColor);
     },
   );
+
+  test('light palette keeps text readable on custom surfaces', () {
+    final settings = PlayerSettings.defaults(
+      isTurkish: false,
+      themeMode: ThemeMode.light,
+    );
+    final theme = app.buildPlayerTheme(Brightness.light, settings);
+
+    expect(theme.colorScheme.onSurface, Colors.black);
+    expect(theme.colorScheme.surfaceContainerHigh, theme.colorScheme.surface);
+    expect(theme.textTheme.bodyMedium?.color, Colors.black);
+  });
+
+  test('light mode keeps contrast when a dark background is chosen', () {
+    final settings = PlayerSettings.defaults(
+      isTurkish: false,
+      themeMode: ThemeMode.light,
+    ).copyWith(backgroundColor: Colors.black);
+    final theme = app.buildPlayerTheme(Brightness.light, settings);
+
+    expect(theme.colorScheme.onSurface, Colors.white);
+    expect(theme.colorScheme.surfaceContainerHigh, theme.colorScheme.surface);
+    expect(theme.textTheme.bodyMedium?.color, Colors.white);
+  });
 }
