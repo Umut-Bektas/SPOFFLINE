@@ -2,15 +2,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:spoffline/services/update_service.dart';
 
 void main() {
-  test('treats a repository with no published releases as up to date', () async {
+  test('reports when no published release is available', () async {
     final service = UpdateService(fetchRelease: () async => null);
 
     expect(
-      await service.checkForUpdate(
+      () => service.checkForUpdate(
         currentVersion: '1.0.0',
         assetName: 'spoffline-android.apk',
       ),
-      isNull,
+      throwsA(
+        isA<StateError>().having(
+          (error) => error.message,
+          'message',
+          contains('repository may be private'),
+        ),
+      ),
     );
   });
 

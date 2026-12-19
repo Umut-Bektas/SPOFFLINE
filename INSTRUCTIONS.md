@@ -149,6 +149,19 @@ Never commit secrets or ship private credentials in binaries.
   and ask before opening an update download; users can skip a release version.
 - Make failures explicit; do not silently disguise unavailable services or
   unsupported download permissions.
+- GitHub Releases are the app's public update source. Keep the repository and
+  release assets public; never embed GitHub credentials in the client.
+- Do not publish a release for ordinary code changes. Publish only when the
+  maintainer explicitly requests a release using the exact phrase
+  `UPLOAD AS NEW RELEASE`. Mentioning or quoting the phrase while discussing
+  policy, plans, or documentation is not release authorization.
+- For an authorized release, use the next patch version unless the maintainer
+  specifies another version, and keep the Git tag identical to the app version.
+  Require both the Windows installer and persistently signed Android APK;
+  stop before pushing a release tag if tests or signing prerequisites are not
+  ready. The tag starts both builds; the release job must publish only after
+  both artifacts succeed. If either build fails, fix it and rerun the workflow;
+  never create a partial release manually.
 - Add focused tests for behavior introduced or fixed and run the narrowest
   relevant test/build/lint validation.
 - Validate the theme sandbox against the stated security boundary before

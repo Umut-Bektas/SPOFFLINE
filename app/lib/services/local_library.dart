@@ -304,59 +304,81 @@ class LocalLibrary {
   Future<_ImportResult> _importPaths(Iterable<String> paths) async {
     var added = 0;
     final importedTracks = <MediaTrack>[];
-    for (final sourcePath in paths) {
-      if (!_isSupported(sourcePath)) {
-        throw FormatException(
-          'Only MP3 and MP4 files are supported: $sourcePath',
-        );
-      }
-      final existing = _tracks.where(
-        (track) => p.equals(track.path, sourcePath),
-      );
-      if (existing.isNotEmpty) {
-        importedTracks.add(existing.first);
-        continue;
-      }
+    final initialTrackCount = _tracks.length;
+    final copiedPaths = <String>[];
+    final tracksByPath = <String, MediaTrack>{};
+    for (final track in _tracks) {
+      tracksByPath.putIfAbsent(p.canonicalize(track.path), () => track);
+    }
+    Object? importFailure;
+    StackTrace? importStackTrace;
 
-      final source = File(sourcePath);
-      if (!await source.exists()) {
-        throw FileSystemException(
-          'The selected media file is unavailable.',
-          sourcePath,
-        );
-      }
+    try {
+      for (final sourcePath in paths) {
+        if (!_isSupported(sourcePath)) {
+          throw FormatException(
+            'Only MP3 and MP4 files are supported: $sourcePath',
+          );
+        }
+        final pathKey = p.canonicalize(sourcePath);
+        final existing = tracksByPath[pathKey];
+        if (existing != null) {
+          importedTracks.add(existing);
+          continue;
+        }
 
-      var storedPath = sourcePath;
-      String? copiedPath;
-      if (_isAndroid) {
-        final mediaDirectory = Directory(
-          p.join(_supportDirectory.path, 'media'),
-        );
-        await mediaDirectory.create(recursive: true);
-        copiedPath = p.join(
-          mediaDirectory.path,
-          '${DateTime.now().microsecondsSinceEpoch}_${p.basename(sourcePath)}',
-        );
-        await source.copy(copiedPath);
-        storedPath = copiedPath;
-      }
+        final source = File(sourcePath);
+        if (!await source.exists()) {
+          throw FileSystemException(
+            'The selected media file is unavailable.',
+            sourcePath,
+          );
+        }
 
-      final sourceTrack = MediaTrack.fromPath(sourcePath);
-      final track = MediaTrack(
-        title: sourceTrack.title,
-        path: storedPath,
-        kind: sourceTrack.kind,
-      );
-      _tracks.add(track);
-      try {
-        await _save();
-      } catch (_) {
-        _tracks.remove(track);
-        if (copiedPath != null) await File(copiedPath).delete();
-        rethrow;
+        var storedPath = sourcePath;
+        if (_isAndroid) {
+          final mediaDirectory = Directory(
+            p.join(_supportDirectory.path, 'media'),
+          );
+          await mediaDirectory.create(recursive: true);
+          final copiedPath = p.join(
+            mediaDirectory.path,
+            '${DateTime.now().microsecondsSinceEpoch}_${p.basename(sourcePath)}',
+          );
+          await source.copy(copiedPath);
+          copiedPaths.add(copiedPath);
+          storedPath = copiedPath;
+        }
+
+        final sourceTrack = MediaTrack.fromPath(sourcePath);
+        final track = MediaTrack(
+          title: sourceTrack.title,
+          path: storedPath,
+          kind: sourceTrack.kind,
+        );
+        _tracks.add(track);
+        tracksByPath[pathKey] = track;
+        added++;
+        importedTracks.add(track);
       }
-      added++;
-      importedTracks.add(track);
+    } catch (error, stackTrace) {
+      importFailure = error;
+      importStackTrace = stackTrace;
+    }
+
+    try {
+      if (added > 0) await _save();
+    } catch (_) {
+      _tracks.removeRange(initialTrackCount, _tracks.length);
+      for (final copiedPath in copiedPaths) {
+        final file = File(copiedPath);
+        if (await file.exists()) await file.delete();
+      }
+      rethrow;
+    }
+
+    if (importFailure != null) {
+      Error.throwWithStackTrace(importFailure, importStackTrace!);
     }
     return _ImportResult(tracks: importedTracks, added: added);
   }

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-19
+
+### Changed
+
+- Batch local media imports and deduplicate paths to reduce library update work.
+- Report when no public GitHub release is available instead of claiming the app
+  is up to date.
+- Publish Windows and signed Android release assets together; keep signing
+  credentials out of pull request and manual validation workflows.
+- Cache Flutter and Pub dependencies in CI.
+
 ## [1.1.0] - 2026-12-19
 
 ### Added

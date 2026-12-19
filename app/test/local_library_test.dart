@@ -143,4 +143,28 @@ void main() {
       });
     },
   );
+
+  test(
+    'persists valid imports when a later path in the batch is invalid',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final supportDirectory = await Directory.systemTemp.createTemp();
+      final source = File('${supportDirectory.path}/song.mp3');
+      final invalid = File('${supportDirectory.path}/notes.txt');
+      await source.writeAsBytes([1]);
+      await invalid.writeAsBytes([2]);
+      addTearDown(() => supportDirectory.delete(recursive: true));
+
+      final library = LocalLibrary(preferences, supportDirectory, false);
+      await expectLater(
+        library.importPaths([source.path, invalid.path]),
+        throwsFormatException,
+      );
+
+      final restored = LocalLibrary(preferences, supportDirectory, false);
+      await restored.load();
+      expect(restored.tracks.map((track) => track.path), [source.path]);
+    },
+  );
 }

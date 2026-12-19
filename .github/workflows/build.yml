@@ -27,6 +27,8 @@ jobs:
         with:
           channel: stable
           flutter-version: '3.50.3'
+          cache: true
+          pub-cache: true
       - name: Analyze and test
         working-directory: app
         run: |
@@ -35,6 +37,7 @@ jobs:
           flutter test
       - name: Prepare Android signing key
         id: android-signing
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -56,7 +59,7 @@ jobs:
           echo "ANDROID_KEYSTORE_PATH=$keystore" >> "$GITHUB_ENV"
           echo "configured=true" >> "$GITHUB_OUTPUT"
       - name: Build APK
-        if: steps.android-signing.outputs.configured == 'true'
+        if: steps.android-signing.outputs.configured == 'true' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         working-directory: app
         env:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -90,6 +93,8 @@ jobs:
         with:
           channel: stable
           flutter-version: '3.50.3'
+          cache: true
+          pub-cache: true
       - name: Build Windows application
         working-directory: app
         run: |
@@ -127,7 +132,7 @@ jobs:
 
   release:
     name: Publish GitHub release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [android, windows]
     runs-on: ubuntu-latest
     permissions:

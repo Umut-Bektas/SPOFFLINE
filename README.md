@@ -50,13 +50,20 @@ editable track names. The classic desktop layout remains available in Options.
 Update checks need internet access but do not block local playback; Android
 downloads the official APK and asks the user to approve installation.
 
-## Downloads
+## Published releases and test builds
 
-Latest successful test builds are listed on the
-[Build Windows and Android workflow page](https://github.com/Umut-Bektas/SPOFFLINE/actions/workflows/build.yml).
+The app's update checker reads the latest public GitHub Release:
+[Download the latest release](https://github.com/Umut-Bektas/SPOFFLINE/releases/latest).
+This page stays empty until the first release has completed successfully.
+Ordinary code changes do not publish a release; publishing is reserved for an
+explicit `UPLOAD AS NEW RELEASE` request, and every release must contain both
+the Windows installer and signed Android APK.
+
+The [Build Windows and Android workflow page](https://github.com/Umut-Bektas/SPOFFLINE/actions/workflows/build.yml)
+also contains CI test artifacts. Those artifacts are not published releases.
 Open the newest successful `main` run and download the versioned Windows
-artifact. Android APKs are built for pull requests, manual runs, and version
-release tags, not ordinary branch pushes:
+artifact. Pull requests and manual runs validate Android without receiving the
+signing key; Android APKs are produced only for version-tag releases:
 
 - `spoffline-windows-installer-v<version>-build-<run>`: extract the ZIP and run
   the setup executable.

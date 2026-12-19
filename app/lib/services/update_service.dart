@@ -26,7 +26,12 @@ class UpdateService {
     required String assetName,
   }) async {
     final release = await _fetchRelease();
-    if (release == null) return null;
+    if (release == null) {
+      throw StateError(
+        'No public GitHub release is available. The repository may be private '
+        'or have no published releases.',
+      );
+    }
 
     final tagName = release['tag_name'];
     if (tagName is! String) {

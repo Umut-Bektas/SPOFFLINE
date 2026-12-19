@@ -59,26 +59,37 @@ removed using Windows' installed-apps settings.
 
 The installer is not code-signed, so Windows SmartScreen may show a warning
 for testers. The GitHub Actions workflow builds and uploads the Windows
-installer on branch pushes, pull requests, and manual runs. Android APKs are
-built only for pull requests, manual runs, and version tags when the persistent
-signing key is configured; normal Windows-only branch pushes do not create an
-APK. The persistent key is required for subsequent APK builds to install as
-updates instead of being rejected as a different app. Artifact names include
-the app version and workflow run number, for example
-`spoffline-windows-installer-v1.2.0-build-<run>`.
+installer on branch pushes, pull requests, and manual runs. Android analysis
+and tests run on pull requests and manual runs without access to the signing
+key; signed APKs are produced only for version-tag releases. The persistent
+key is required for subsequent APK builds to install as updates instead of
+being rejected as a different app. Artifact names include the app version and
+workflow run number, for example
+`spoffline-windows-installer-v<version>-build-<run>`.
 
 ## Publishing updates
 
 The app checks the latest GitHub release at startup and from Options. This
 contacts GitHub and requires internet access; no library or playback data is
-sent, and an unavailable connection does not prevent local playback. To publish
-an update, bump the app version in `pubspec.yaml`, push a
-matching `v<version>` tag (for example, `v1.2.0`), and let the release workflow
-build and attach `spoffline-windows-setup.exe` and `spoffline-android.apk`.
+sent, and an unavailable connection does not prevent local playback.
+The repository and its releases must be public because the app checks GitHub
+without credentials. If the repository is private or has no published release,
+GitHub returns no public release and the app reports that update checking is
+unavailable; it does not claim that the installed app is up to date. Do not
+embed a GitHub token in the app.
 
-Before building downloadable Android APKs or publishing Android updates,
-configure these repository Actions secrets with one persistent private signing
-key. Never commit the keystore to the repository:
+Only an explicit maintainer request using the exact phrase
+`UPLOAD AS NEW RELEASE` authorizes publishing. Mentioning that phrase in
+discussion or documentation does not publish anything. Unless another version
+is requested, increment the patch component in `pubspec.yaml` (and keep the
+build number increasing), update `CHANGELOG.md`, run analysis/tests, and create
+a matching `v<version>` tag. The tag workflow builds both platforms and creates
+the GitHub Release only after both artifacts succeed. Never create a partial
+release manually.
+
+Before creating or pushing a release tag, confirm that all four repository
+Actions secrets are configured. If they are absent, stop and ask the maintainer
+to configure them; never commit the keystore or disclose secret values:
 
 - `ANDROID_KEYSTORE_BASE64`: base64-encoded upload keystore.
 - `ANDROID_KEY_ALIAS`
