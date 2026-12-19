@@ -9,9 +9,16 @@ import 'package:spoffline/models/media_track.dart';
 import 'package:spoffline/services/local_library.dart';
 
 class LibraryScreen extends StatefulWidget {
-  const LibraryScreen({required this.library, super.key});
+  const LibraryScreen({
+    required this.library,
+    required this.onToggleTheme,
+    required this.isDark,
+    super.key,
+  });
 
   final LocalLibrary library;
+  final VoidCallback onToggleTheme;
+  final bool isDark;
 
   @override
   State<LibraryScreen> createState() => _LibraryScreenState();
@@ -214,8 +221,41 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('spoffline'),
+        title: Row(
+          children: [
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.primary,
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Icon(
+                Icons.graphic_eq_rounded,
+                size: 20,
+                color: Theme.of(context).colorScheme.onPrimary,
+              ),
+            ),
+            const SizedBox(width: 10),
+            const Text(
+              'spoffline',
+              style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: 0.2),
+            ),
+          ],
+        ),
         actions: [
+          IconButton(
+            tooltip: _text(
+              widget.isDark ? 'Switch to light set' : 'Switch to dark set',
+              widget.isDark ? 'Açık görünüme geç' : 'Koyu görünüme geç',
+            ),
+            onPressed: widget.onToggleTheme,
+            icon: Icon(
+              widget.isDark
+                  ? Icons.light_mode_outlined
+                  : Icons.dark_mode_outlined,
+            ),
+          ),
           TextButton(
             onPressed: () => setState(() => _isTurkish = !_isTurkish),
             child: Text(_isTurkish ? 'TR' : 'EN'),
@@ -258,15 +298,34 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Widget _buildPlayerCard() {
     final track = _selectedTrack;
     return Card(
+      color: Theme.of(context).colorScheme.surface,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+      ),
       clipBehavior: Clip.antiAlias,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              _text('Now playing', 'Şimdi çalıyor'),
-              style: Theme.of(context).textTheme.titleMedium,
+            Row(
+              children: [
+                Icon(
+                  Icons.graphic_eq_rounded,
+                  size: 18,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  _text('NOW PLAYING', 'ŞİMDİ ÇALIYOR'),
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.1,
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 12),
             AspectRatio(
@@ -440,6 +499,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final tracks = widget.library.tracks;
     final wide = MediaQuery.sizeOf(context).width >= 900;
     return Card(
+      color: Theme.of(context).colorScheme.surface,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+      ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
         child: Column(

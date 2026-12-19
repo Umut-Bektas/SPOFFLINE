@@ -18,6 +18,7 @@ class SpofflineApp extends StatefulWidget {
 
 class _SpofflineAppState extends State<SpofflineApp> {
   late Future<LocalLibrary> _libraryFuture;
+  ThemeMode _themeMode = ThemeMode.dark;
 
   @override
   void initState() {
@@ -31,19 +32,22 @@ class _SpofflineAppState extends State<SpofflineApp> {
     });
   }
 
+  void _toggleTheme() {
+    setState(() {
+      _themeMode = _themeMode == ThemeMode.dark
+          ? ThemeMode.light
+          : ThemeMode.dark;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'spoffline',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF67E8C1),
-          brightness: Brightness.dark,
-        ),
-        scaffoldBackgroundColor: const Color(0xFF101513),
-        useMaterial3: true,
-      ),
+      theme: _buildTheme(Brightness.light),
+      darkTheme: _buildTheme(Brightness.dark),
+      themeMode: _themeMode,
       home: FutureBuilder<LocalLibrary>(
         future: _libraryFuture,
         builder: (context, snapshot) {
@@ -55,11 +59,46 @@ class _SpofflineAppState extends State<SpofflineApp> {
               body: Center(child: CircularProgressIndicator()),
             );
           }
-          return LibraryScreen(library: snapshot.requireData);
+          return LibraryScreen(
+            library: snapshot.requireData,
+            onToggleTheme: _toggleTheme,
+            isDark: _themeMode == ThemeMode.dark,
+          );
         },
       ),
     );
   }
+}
+
+ThemeData _buildTheme(Brightness brightness) {
+  final isDark = brightness == Brightness.dark;
+  final foreground = isDark ? Colors.white : Colors.black;
+  final background = isDark
+      ? const Color(0xFF090909)
+      : const Color(0xFFF5F5F5);
+  final scheme = ColorScheme.fromSeed(
+    seedColor: foreground,
+    brightness: brightness,
+  ).copyWith(
+    primary: foreground,
+    onPrimary: background,
+    secondary: foreground,
+    onSecondary: background,
+    surface: isDark ? const Color(0xFF111111) : Colors.white,
+  );
+
+  return ThemeData(
+    colorScheme: scheme,
+    scaffoldBackgroundColor: background,
+    appBarTheme: AppBarTheme(
+      backgroundColor: background,
+      foregroundColor: foreground,
+      elevation: 0,
+      surfaceTintColor: Colors.transparent,
+    ),
+    dividerColor: isDark ? const Color(0xFF303030) : const Color(0xFFE3E3E3),
+    useMaterial3: true,
+  );
 }
 
 class _StartupError extends StatelessWidget {
