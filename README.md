@@ -49,12 +49,14 @@ Android downloads the official APK and asks the user to approve installation.
 
 ## Downloads
 
-Latest verified test builds:
+Latest test builds are listed on the
+[Build Windows and Android workflow page](https://github.com/Umut-Bektas/SPOFFLINE/actions/workflows/build.yml).
+Open the newest successful `main` run and download the versioned artifact:
 
-- [Windows installer (.exe)](https://github.com/Umut-Bektas/SPOFFLINE/actions/runs/50488839440):
-  download `spoffline-windows-installer`, extract the ZIP, and run setup.
-- [Android APK](https://github.com/Umut-Bektas/SPOFFLINE/actions/runs/50488839440):
-  download `spoffline-android-apk`, extract the ZIP, and install the APK.
+- `spoffline-windows-installer-v<version>-build-<run>`: extract the ZIP and run
+  the setup executable.
+- `spoffline-android-apk-v<version>-build-<run>`: extract the ZIP and install
+  the APK.
 
 Open `app/` for the application and its build instructions. See
 [memory-bank/progress.md](memory-bank/progress.md) for milestone status and

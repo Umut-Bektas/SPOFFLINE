@@ -55,7 +55,9 @@ removed using Windows' installed-apps settings.
 
 The installer is not code-signed, so Windows SmartScreen may show a warning
 for testers. The GitHub Actions workflow builds and uploads installers/APKs on
-pushes, pull requests, and manual runs.
+pushes, pull requests, and manual runs. Artifact names include the app version
+and workflow run number, for example
+`spoffline-windows-installer-v1.1.0-build-10`.
 
 ## Publishing updates
 

@@ -55,9 +55,20 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
         run: flutter build apk --release
+      - name: Read app version
+        id: app_version
+        working-directory: app
+        shell: bash
+        run: |
+          version="$(sed -nE 's/^version:[[:space:]]*([^+[:space:]]+).*/\1/p' pubspec.yaml)"
+          if [[ -z "$version" ]]; then
+            echo "Could not read the app version from pubspec.yaml." >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: spoffline-android-apk
+          name: spoffline-android-apk-v${{ steps.app_version.outputs.version }}-build-${{ github.run_number }}
           path: app/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
 
@@ -81,19 +92,21 @@ jobs:
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
       - name: Build installer
+        id: app_version
         working-directory: app
         shell: pwsh
         run: |
           $versionLine = Select-String -Path pubspec.yaml -Pattern '^version:\s*(\S+)'
           if (!$versionLine) { throw "Could not read app version from pubspec.yaml." }
           $version = $versionLine.Matches[0].Groups[1].Value.Split('+')[0]
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "version=$version"
           $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (!(Test-Path $compiler)) { throw "Inno Setup compiler not found: $compiler" }
           & $compiler "/DAppVersion=$version" "installer.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE." }
       - uses: actions/upload-artifact@v4
         with:
-          name: spoffline-windows-installer
+          name: spoffline-windows-installer-v${{ steps.app_version.outputs.version }}-build-${{ github.run_number }}
           path: app/build/installer/spoffline-setup-*.exe
           if-no-files-found: error
 
@@ -118,11 +131,11 @@ jobs:
           fi
       - uses: actions/download-artifact@v4
         with:
-          name: spoffline-android-apk
+          name: spoffline-android-apk-${{ github.ref_name }}-build-${{ github.run_number }}
           path: release-assets/android
       - uses: actions/download-artifact@v4
         with:
-          name: spoffline-windows-installer
+          name: spoffline-windows-installer-${{ github.ref_name }}-build-${{ github.run_number }}
           path: release-assets/windows
       - name: Create release with update assets
         env:
