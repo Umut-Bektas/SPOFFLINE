@@ -1,12 +1,9 @@
-# Repository agent instructions
+# Repository guidance
 
-- Read `INSTRUCTIONS.md` and the relevant application documentation before
-  changing project behavior.
-- Preserve the versioned Windows portable build in CI alongside the installer.
-  It must package the complete Flutter Release directory, not only
-  `spoffline.exe`, because the executable needs its runtime DLLs and `data`
-  directory.
-- Keep the portable ZIP available as a build artifact for every Windows CI
-  run and include it in authorized Windows releases.
-- Do not change Android build or APK behavior for a Windows-only request unless
-  explicitly asked.
+- Read [INSTRUCTIONS.md](INSTRUCTIONS.md) before changing app behavior.
+- Keep documentation current, concise, and limited to implemented behavior.
+- For Windows CI and authorized releases, provide both the installer and a
+  versioned portable ZIP of the complete Flutter Release directory, including
+  runtime DLLs, plugins, and `data`.
+- Do not change Android build or APK behavior for a Windows-only request
+  unless asked.
