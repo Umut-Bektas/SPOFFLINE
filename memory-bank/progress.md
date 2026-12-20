@@ -35,7 +35,7 @@
 - [x] spoffline workspace: responsive Home, Playlists, and Settings views with
   live search, playlist management, persistent player controls, and animated
   Now Playing panel; Classic remains available on Windows and Android, and
-  Unified remains available on Windows. Release validation for v1.3.4 pending.
+  Unified remains available on Windows. Release `v1.3.4` passed validation.
 - [ ] Customization: theme modes, theme packages, wallpaper, visualizers, and
   clock module.
 - [ ] Integrations: free API adapters, metadata/artwork/lyrics, and fallbacks.
@@ -51,7 +51,8 @@
   and platform validation.
 - [x] Release setup: configure the Android signing keystore secrets in GitHub
   Actions and publish versioned Windows and Android update assets. Release
-  `v1.3.3` completed successfully; Windows code signing remains deferred.
+  `v1.3.4` completed successfully with the Windows installer, portable ZIP,
+  and persistently signed Android APK; Windows code signing remains deferred.
 
 ## Explicit constraint
 
