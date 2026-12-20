@@ -3388,19 +3388,8 @@ class _LibraryScreenState extends State<LibraryScreen>
                   ),
                   PopupMenuButton<_PlaylistMenuAction>(
                     tooltip: _text('Playlist options', 'Çalma listesi ayarları'),
-                    onSelected: (action) {
-                      switch (action) {
-                        case _PlaylistMenuAction.rename:
-                          unawaited(_renamePlaylist(playlist));
-                          break;
-                        case _PlaylistMenuAction.changeIcon:
-                          unawaited(_choosePlaylistIcon(playlist));
-                          break;
-                        case _PlaylistMenuAction.delete:
-                          unawaited(_deletePlaylist(playlist));
-                          break;
-                      }
-                    },
+                    onSelected: (action) =>
+                        _handleSpofflinePlaylistAction(action, playlist),
                     itemBuilder: (context) => [
                       PopupMenuItem(
                         value: _PlaylistMenuAction.rename,
@@ -4407,19 +4396,10 @@ class _LibraryScreenState extends State<LibraryScreen>
               if (selectedPlaylist != null)
                 PopupMenuButton<_PlaylistMenuAction>(
                   tooltip: _text('Playlist options', 'Çalma listesi ayarları'),
-                  onSelected: (action) {
-                    switch (action) {
-                      case _PlaylistMenuAction.rename:
-                        unawaited(_renamePlaylist(selectedPlaylist));
-                        break;
-                      case _PlaylistMenuAction.changeIcon:
-                        unawaited(_choosePlaylistIcon(selectedPlaylist));
-                        break;
-                      case _PlaylistMenuAction.delete:
-                        unawaited(_deletePlaylist(selectedPlaylist));
-                        break;
-                    }
-                  },
+                  onSelected: (action) => _handleSpofflinePlaylistAction(
+                    action,
+                    selectedPlaylist,
+                  ),
                   itemBuilder: (context) => [
                     PopupMenuItem(
                       value: _PlaylistMenuAction.rename,
