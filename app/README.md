@@ -40,7 +40,11 @@ video playlist navigation, custom playlist images, editable playlist and song
 names, and a switch back to the classic layout. The classic Windows layout has
 the same collapsible playlist sidebar, with video entries styled as a compact
 MP4 list. Android keeps its existing responsive library layout. On Android,
-the app opens the official APK download and the user approves the installation.
+the app downloads an update to temporary storage and opens Android's package
+installer; Android may first require allowing installs from spoffline in system
+settings, and the user must approve the install. Windows downloads the installer
+in-app, exits, and runs an in-place silent upgrade without opening the setup
+wizard. The installer shows progress and launches spoffline again when complete.
 
 Windows installer (requires Windows, the Visual Studio C++ desktop workload,
 and Inno Setup 6):
@@ -70,19 +74,26 @@ directory together; the executable is not standalone. Windows CI packages that
 entire folder into a versioned portable ZIP, so testers can download and extract
 it without running the installer.
 
-The installer is not code-signed, so Windows SmartScreen may show a warning
-for testers. The GitHub Actions workflow builds and uploads the Windows
-installer on branch pushes, pull requests, and manual runs. Android analysis
-and tests run on pull requests and manual runs without access to the signing
-key. Version-tag builds publish the Windows installer and portable ZIP but do
-not build an APK. The persistent key is required for Android APK updates to
-install instead of being rejected as a different app. Artifact names include
-the app version and workflow run number, for example
+Windows installers are not code-signed, so SmartScreen may show a warning.
+Update and Inno Setup logs are saved under
+`%LOCALAPPDATA%\spoffline\update-logs`; on failure, the app displays the log
+locations and attempts to reopen the existing version. Windows updates reuse
+the existing installation directory and do not show the Inno Setup wizard.
+
+The GitHub Actions workflow builds and uploads the Windows installer on branch
+pushes, pull requests, and manual runs. Android analysis and tests run on pull
+requests and manual runs without access to the signing key. Version-tag builds
+publish the Windows installer, portable ZIP, and persistently signed Android
+APK. All four Android signing secrets must be configured before creating a
+release tag; the release fails rather than publishing only a subset of platform
+assets. The persistent key is required for Android APK updates to install
+instead of being rejected as a different app.
+Artifact names include the app version and workflow run number, for example
 `spoffline-windows-installer-v1.3.0-build-<run>`.
 The matching
 `spoffline-windows-portable-v1.3.0-build-<run>` artifact contains the portable
 ZIP with the executable and all required runtime files. Authorized Windows
-releases include both the installer and portable ZIP.
+releases include the installer, portable ZIP, and signed Android APK.
 
 ## Publishing updates
 
@@ -100,9 +111,10 @@ Only an explicit maintainer request using the exact phrase
 discussion or documentation does not publish anything. Unless another version
 is requested, increment the patch component in `pubspec.yaml` (and keep the
 build number increasing), update `CHANGELOG.md`, run analysis/tests, and create
-a matching `v<version>` tag. The current desktop release workflow publishes the
-Windows installer and portable ZIP; it does not build or publish an Android
-APK. Never create a partial release manually.
+a matching `v<version>` tag. The tag workflow publishes the Windows installer,
+portable ZIP, and persistently signed Android APK. The update service consumes
+the Android asset named `spoffline-android.apk`; Windows consumes
+`spoffline-windows-setup.exe`. Never create a partial release manually.
 
 Before building Android APKs, confirm that all four repository Actions secrets
 are configured; never commit the keystore or disclose secret values:

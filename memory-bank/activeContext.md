@@ -11,9 +11,13 @@ Remote APIs and other nonessential planned features are not part of this
 prototype.
 The app now persists language/theme settings, provides an Easy three-color
 HEX/RGB theme builder, and checks GitHub Releases at startup and on demand from
-Options. Android opens the trusted release APK for user-approved installation.
-Versioned release publishing requires a configured Android signing keystore in
-GitHub Actions secrets.
+Options. The app downloads trusted update files into temporary storage with
+progress and cancellation.
+Android hands the APK to its package installer; Windows exits and silently
+upgrades the existing installation, then restarts the app. Version-tag releases
+require the configured Android signing keystore in GitHub Actions secrets.
+Windows installers are currently unsigned; the updater records local
+update/installer logs and attempts to reopen the existing version on failure.
 
 ## Confirmed decisions
 

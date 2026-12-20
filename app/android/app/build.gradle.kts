@@ -4,6 +4,10 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+dependencies {
+    implementation("androidx.core:core-ktx:1.15.0")
+}
+
 val releaseKeyStorePath = System.getenv("ANDROID_KEYSTORE_PATH")
 val releaseSigningConfigured = !releaseKeyStorePath.isNullOrBlank() &&
     !System.getenv("ANDROID_STORE_PASSWORD").isNullOrBlank() &&

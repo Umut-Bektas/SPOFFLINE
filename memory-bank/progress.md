@@ -17,7 +17,8 @@
   persist across app restarts without moving desktop source files.
 - [x] MVP settings and update flow: persistent language/theme options,
   three-color HEX/RGB theme builder, startup and manual GitHub release checks,
-  update opt-out per version, and version-tag release workflow.
+  update opt-out per version, in-app update downloads, and platform installer
+  handoff.
 - [x] Android release APK built locally and APK signature/package metadata
   verified; the prototype uses debug signing only.
 - [x] Single-file Windows setup installer built with Inno Setup on the Windows
@@ -40,7 +41,8 @@
 - [ ] Verification: tests, accessibility, security review of theme isolation,
   and platform validation.
 - [ ] Release setup: configure the Android signing keystore secrets in GitHub
-  Actions before publishing versioned update releases.
+  Actions before publishing versioned update releases. Android tag releases
+  now require the signed APK and all Windows assets to succeed before publish.
 
 ## Explicit constraint
 

@@ -15,7 +15,7 @@ permissions:
 jobs:
   android:
     name: Android APK
-    if: github.event_name != 'push'
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -95,6 +95,20 @@ jobs:
           flutter-version: '3.50.3'
           cache: true
           pub-cache: true
+      - name: Validate Windows update helper
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $parseErrors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            "app/assets/windows/apply_update.ps1",
+            [ref]$tokens,
+            [ref]$parseErrors
+          ) | Out-Null
+          if ($parseErrors.Count -gt 0) {
+            $parseErrors | ForEach-Object { Write-Error $_.Message }
+            throw "Windows update helper contains PowerShell syntax errors."
+          }
       - name: Build Windows application
         working-directory: app
         run: |
@@ -149,11 +163,10 @@ jobs:
           name: spoffline-windows-portable-v${{ steps.app_version.outputs.version }}-build-${{ github.run_number }}
           path: app/build/installer/spoffline-windows-portable-v${{ steps.app_version.outputs.version }}.zip
           if-no-files-found: error
-
   release:
     name: Publish GitHub release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: windows
+    needs: [windows, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -177,6 +190,10 @@ jobs:
         with:
           name: spoffline-windows-portable-${{ github.ref_name }}-build-${{ github.run_number }}
           path: release-assets/portable
+      - uses: actions/download-artifact@v4
+        with:
+          name: spoffline-android-apk-${{ github.ref_name }}-build-${{ github.run_number }}
+          path: release-assets/android
       - name: Create release with update assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -193,11 +210,18 @@ jobs:
             echo "The portable Windows build is missing." >&2
             exit 1
           fi
+          apk="$(find release-assets/android -maxdepth 1 -type f -name 'app-release.apk' -print -quit)"
+          if [[ -z "$apk" ]]; then
+            echo "The signed Android APK is missing." >&2
+            exit 1
+          fi
           cp "$installer" release-assets/publish/spoffline-windows-setup.exe
           cp "$portable" "release-assets/publish/spoffline-windows-portable-${GITHUB_REF_NAME#v}.zip"
+          cp "$apk" release-assets/publish/spoffline-android.apk
           gh release create "$GITHUB_REF_NAME" \
             release-assets/publish/spoffline-windows-setup.exe \
             "release-assets/publish/spoffline-windows-portable-${GITHUB_REF_NAME#v}.zip" \
+            release-assets/publish/spoffline-android.apk \
             --title "spoffline ${GITHUB_REF_NAME#v}" \
             --generate-notes \
             --latest

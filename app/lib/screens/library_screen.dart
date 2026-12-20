@@ -2,18 +2,23 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/services.dart' show FilteringTextInputFormatter;
+import 'package:flutter/services.dart'
+    show
+        FilteringTextInputFormatter,
+        MethodChannel,
+        PlatformException,
+        rootBundle;
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:spoffline/models/media_playlist.dart';
 import 'package:spoffline/models/media_track.dart';
 import 'package:spoffline/services/local_library.dart';
 import 'package:spoffline/services/player_settings.dart';
 import 'package:spoffline/services/update_service.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({
@@ -31,8 +36,18 @@ class LibraryScreen extends StatefulWidget {
   State<LibraryScreen> createState() => _LibraryScreenState();
 }
 
+class UpdateInstallException implements Exception {
+  const UpdateInstallException(this.cause);
+
+  final Object cause;
+}
+
 class _LibraryScreenState extends State<LibraryScreen>
     with WidgetsBindingObserver {
+  static const _androidUpdateChannel = MethodChannel(
+    'dev.spoffline/update',
+  );
+
   late final Player _player = Player();
   late final VideoController _videoController = VideoController(_player);
   late final StreamSubscription<bool> _completionSubscription;
@@ -43,6 +58,10 @@ class _LibraryScreenState extends State<LibraryScreen>
   bool _busy = false;
   bool _libraryBusy = false;
   bool _checkingForUpdates = false;
+  bool _downloadingUpdate = false;
+  int _updateDownloadBytes = 0;
+  int? _updateDownloadTotalBytes;
+  UpdateDownloadCancellation? _updateDownloadCancellation;
   bool _desktopSidebarExpanded = true;
   MediaKind _desktopMediaKind = MediaKind.audio;
   String? _desktopPlaylistId;
@@ -53,6 +72,25 @@ class _LibraryScreenState extends State<LibraryScreen>
 
   String _text(String english, String turkish) =>
       widget.settings.isTurkish ? turkish : english;
+
+  String _updateErrorDetails(Object error) {
+    if (error is! PlatformException) return error.toString();
+    return switch (error.code) {
+      'INSTALL_PERMISSION_REQUIRED' => _text(
+        'Allow installs from spoffline in Android settings, then try again.',
+        'Android ayarlarında spoffline için uygulama yükleme iznini açıp tekrar deneyin.',
+      ),
+      'INSTALLER_UNAVAILABLE' => _text(
+        'No Android package installer is available.',
+        'Android paket yükleyicisi bulunamadı.',
+      ),
+      'INVALID_APK' => _text(
+        'The downloaded APK could not be opened.',
+        'İndirilen APK açılamadı.',
+      ),
+      _ => error.message ?? error.code,
+    };
+  }
 
   @override
   void initState() {
@@ -96,6 +134,7 @@ class _LibraryScreenState extends State<LibraryScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _updateDownloadCancellation?.cancel();
     unawaited(_savePlaybackPosition(_player.state.position));
     unawaited(_completionSubscription.cancel());
     unawaited(_errorSubscription.cancel());
@@ -553,10 +592,15 @@ class _LibraryScreenState extends State<LibraryScreen>
                       : const Icon(Icons.system_update_alt),
                   label: Text(
                     _checkingForUpdates
-                        ? _text(
-                            'Checking for updates',
-                            'Güncellemeler denetleniyor',
-                          )
+                        ? _downloadingUpdate
+                              ? _text(
+                                  'Downloading update',
+                                  'Güncelleme indiriliyor',
+                                )
+                              : _text(
+                                  'Checking for updates',
+                                  'Güncellemeler denetleniyor',
+                                )
                         : _text('Check for updates', 'Güncellemeleri denetle'),
                   ),
                 ),
@@ -673,8 +717,8 @@ class _LibraryScreenState extends State<LibraryScreen>
           title: Text(_text('Update available', 'Güncelleme mevcut')),
           content: Text(
             _text(
-              'spoffline ${update.version} is available. You are using ${packageInfo.version}. Open the official download to install it? On Android, download the APK and approve the update when prompted.',
-              'spoffline ${update.version} sürümü hazır. ${packageInfo.version} sürümünü kullanıyorsunuz. Resmi indirme açılsın mı? Android\'de APK dosyasını indirip istendiğinde güncellemeyi onaylayın.',
+              'spoffline ${update.version} is available. You are using ${packageInfo.version}. Download and install it now? Android will ask you to approve the installation; Windows will install it without opening the setup wizard.',
+              'spoffline ${update.version} sürümü hazır. ${packageInfo.version} sürümünü kullanıyorsunuz. İndirip yüklemek istiyor musunuz? Android kurulum için onayınızı ister; Windows sihirbaz açmadan günceller.',
             ),
           ),
           actions: [
@@ -701,15 +745,13 @@ class _LibraryScreenState extends State<LibraryScreen>
         return;
       }
 
-      final launched = await launchUrl(
-        update.downloadUri,
-        mode: LaunchMode.externalApplication,
-      );
-      if (!launched && mounted) {
+      await _downloadAndInstallUpdate(update);
+    } on UpdateDownloadCancelledException {
+      if (mounted) {
         _showMessage(
           _text(
-            'Could not open the update download.',
-            'Güncelleme indirme sayfası açılamadı.',
+            'Update download cancelled.',
+            'Güncelleme indirme iptal edildi.',
           ),
         );
       }
@@ -719,6 +761,16 @@ class _LibraryScreenState extends State<LibraryScreen>
           _text(
             'Version ${error.version} has no update for this device.',
             '${error.version} sürümünde bu cihaz için güncelleme yok.',
+          ),
+        );
+      }
+    } on UpdateInstallException catch (error) {
+      if (mounted) {
+        final details = _updateErrorDetails(error.cause);
+        _showMessage(
+          _text(
+            'Update could not be downloaded or installed: $details',
+            'Güncelleme indirilemedi veya yüklenemedi: $details',
           ),
         );
       }
@@ -733,6 +785,140 @@ class _LibraryScreenState extends State<LibraryScreen>
       }
     } finally {
       if (mounted) setState(() => _checkingForUpdates = false);
+    }
+  }
+
+  Future<void> _downloadAndInstallUpdate(UpdateInfo update) async {
+    final cancellation = UpdateDownloadCancellation();
+    _updateDownloadCancellation = cancellation;
+    setState(() {
+      _downloadingUpdate = true;
+      _updateDownloadBytes = 0;
+      _updateDownloadTotalBytes = null;
+    });
+
+    StateSetter? updateProgressDialog;
+    var progressDialogOpen = true;
+    final progressDialog = showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          updateProgressDialog = setDialogState;
+          final totalBytes = _updateDownloadTotalBytes;
+          final progress = totalBytes == null || totalBytes <= 0
+              ? null
+              : _updateDownloadBytes / totalBytes;
+          final byteUnit = _text('bytes', 'bayt');
+          return AlertDialog(
+            title: Text(_text('Downloading update', 'Güncelleme indiriliyor')),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                LinearProgressIndicator(value: progress),
+                const SizedBox(height: 12),
+                Text(
+                  totalBytes == null
+                      ? '${_updateDownloadBytes} $byteUnit'
+                      : '${_updateDownloadBytes} / $totalBytes $byteUnit',
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  cancellation.cancel();
+                  progressDialogOpen = false;
+                  Navigator.pop(dialogContext);
+                },
+                child: Text(_text('Cancel download', 'İndirmeyi iptal et')),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    try {
+      final temporaryDirectory = await getTemporaryDirectory();
+      final downloadedFile = await UpdateService().downloadUpdate(
+        update: update,
+        destinationDirectory: temporaryDirectory,
+        cancellation: cancellation,
+        onProgress: (downloadedBytes, totalBytes) {
+          _updateDownloadBytes = downloadedBytes;
+          _updateDownloadTotalBytes = totalBytes;
+          updateProgressDialog?.call(() {});
+        },
+      );
+      if (!mounted) return;
+
+      if (progressDialogOpen) {
+        Navigator.of(context, rootNavigator: true).pop();
+        progressDialogOpen = false;
+      }
+      await progressDialog;
+
+      if (Platform.isWindows) {
+        final helperScript = await rootBundle.loadString(
+          'assets/windows/apply_update.ps1',
+        );
+        final helperFile = File(
+          '${temporaryDirectory.path}${Platform.pathSeparator}spoffline-apply-update.ps1',
+        );
+        await helperFile.writeAsString(helperScript, flush: true);
+        await Process.start(
+          'powershell.exe',
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-ExecutionPolicy',
+            'Bypass',
+            '-WindowStyle',
+            'Hidden',
+            '-File',
+            helperFile.path,
+            '-InstallerPath',
+            downloadedFile.path,
+            '-ApplicationPath',
+            Platform.resolvedExecutable,
+            '-IsTurkish',
+            widget.settings.isTurkish.toString(),
+          ],
+          mode: ProcessStartMode.detached,
+          workingDirectory: downloadedFile.parent.path,
+        );
+        exit(0);
+      }
+
+      await _androidUpdateChannel.invokeMethod<void>(
+        'installApk',
+        {'path': downloadedFile.path},
+      );
+    } on UpdateDownloadCancelledException {
+      if (progressDialogOpen && mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+        progressDialogOpen = false;
+      }
+      await progressDialog;
+      rethrow;
+    } catch (error) {
+      if (progressDialogOpen && mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+        progressDialogOpen = false;
+      }
+      await progressDialog;
+      throw UpdateInstallException(error);
+    } finally {
+      _updateDownloadCancellation = null;
+      if (mounted) {
+        setState(() {
+          _downloadingUpdate = false;
+          _updateDownloadBytes = 0;
+          _updateDownloadTotalBytes = null;
+        });
+      }
     }
   }
 

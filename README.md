@@ -55,28 +55,31 @@ downloads the official APK and asks the user to approve installation.
 
 The app's update checker reads the latest public GitHub Release:
 [Download the latest release](https://github.com/Umut-Bektas/SPOFFLINE/releases/latest).
+The app downloads a selected update itself; Android then asks the user to
+approve installation, and Windows silently upgrades the existing installation
+after the app exits.
 This page lists the most recently published release.
 Ordinary code changes do not publish a release; publishing is reserved for an
 explicit `UPLOAD AS NEW RELEASE` request. Version-tag releases from the current
-Windows desktop workflow publish the installer and portable ZIP; they do not
-build or update an Android APK.
+workflow publish the Windows installer, portable ZIP, and persistently signed
+Android APK. All Android signing secrets must be configured before a release
+tag is pushed. Windows installers are currently unsigned; SmartScreen may show
+a warning.
+Windows CI artifacts from branch, pull-request, and manual runs are test builds.
 
 The [Build Windows and Android workflow page](https://github.com/Umut-Bektas/SPOFFLINE/actions/workflows/build.yml)
 also contains CI test artifacts. Those artifacts are not published releases.
 Open the newest successful `main` run and download the versioned Windows
 artifact. Pull requests and manual runs validate Android without receiving the
-signing key. Android APKs from earlier releases remain available on those
-release pages; current version-tag builds publish Windows installer and
-portable artifacts:
+signing key. Current version-tag builds publish these release assets:
 
 - `spoffline-windows-installer-v<version>-build-<run>`: extract the ZIP and run
   the setup executable.
 - `spoffline-windows-portable-v<version>-build-<run>`: extract the ZIP and run
   `spoffline.exe` directly; keep the accompanying runtime files and `data`
   folder together.
-- Android APK releases require the persistent signing key and a separate
-  Android release workflow; this Windows-only release workflow does not build
-  an APK.
+- `spoffline-android-apk-v<version>-build-<run>`: signed APK artifact for the
+  Android update asset.
 
 Open `app/` for the application and its build instructions. See
 [memory-bank/progress.md](memory-bank/progress.md) for milestone status and
