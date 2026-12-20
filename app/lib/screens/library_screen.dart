@@ -2955,7 +2955,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                   size: 28,
                 ),
               ),
-            )
+            ),
           if (compact && !isVideo) ...[
             IconButton(
               tooltip: _text('Previous', 'Önceki'),
@@ -3916,6 +3916,7 @@ class _LibraryScreenState extends State<LibraryScreen>
 
   Widget _buildDesktopPlayerBar(ColorScheme colors) {
     final track = _selectedTrack;
+    final compact = MediaQuery.sizeOf(context).width < 1100;
     return Container(
       decoration: BoxDecoration(
         color: colors.surfaceContainerLow,
