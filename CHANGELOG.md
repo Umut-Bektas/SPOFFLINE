@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.3] - 2026-12-20
+
+### Added
+
+- Adapt the Windows playlist workspace features for Android with touch-friendly
+  music/video filters, playlist management, custom images, and editable media.
+- Show an Android video selector and use built-in video controls without
+  duplicate playback controls.
+- Allow direct RGB channel entry in the Android theme color picker.
+
 ## [1.3.2] - 2026-12-20
 
 ### Changed

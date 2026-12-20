@@ -41,13 +41,15 @@ names, and a switch back to the classic layout. The classic Windows layout has
 the same collapsible playlist sidebar, with video entries styled as a compact
 MP4 list. Windows video playback uses the main viewing area with built-in
 player controls and a visible video selector, without the app's duplicate
-playback controls. Android keeps its existing responsive library layout. On
-Android, the app downloads an update to temporary storage and opens Android's
-package installer; Android may first require allowing installs from spoffline in
-system settings, and the user must approve the install. Windows downloads the
-installer in-app, exits, and runs an in-place silent upgrade without opening the
-setup wizard. The installer shows progress and launches spoffline again when
-complete.
+playback controls. Android keeps a responsive touch layout with music/video
+filters, playlist navigation and management, custom playlist images, editable
+media names, and a visible video list; video playback uses built-in controls
+without duplicate app controls. Android downloads updates to temporary storage
+and opens the package installer; it may first require allowing installs from
+spoffline in system settings, and the user must approve the install. Windows
+downloads the installer in-app, exits, and runs an in-place silent upgrade
+without opening the setup wizard. The installer shows progress and launches
+spoffline again when complete.
 
 Windows installer (requires Windows, the Visual Studio C++ desktop workload,
 and Inno Setup 6):

@@ -29,6 +29,9 @@
   and offline persistence.
 - [x] Windows video layout: full-height integrated player, built-in controls,
   visible video selection list, and no duplicate app controls during playback.
+- [x] Android library: touch-friendly music/video and playlist navigation,
+  playlist management and artwork, editable media names, and playlist-aware
+  playback controls.
 - [ ] Customization: theme modes, theme packages, wallpaper, visualizers, and
   clock module.
 - [ ] Integrations: free API adapters, metadata/artwork/lyrics, and fallbacks.
@@ -44,7 +47,7 @@
   and platform validation.
 - [x] Release setup: configure the Android signing keystore secrets in GitHub
   Actions and publish versioned Windows and Android update assets. Release
-  `v1.3.1` completed successfully; Windows code signing remains deferred.
+  `v1.3.2` completed successfully; Windows code signing remains deferred.
 
 ## Explicit constraint
 
