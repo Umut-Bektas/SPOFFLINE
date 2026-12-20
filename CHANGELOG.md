@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.3] - 2026-12-20
+
+### Changed
+
+- Cache immutable library snapshots, streamline playlist lookups, and move file
+  availability checks out of synchronous rendering to keep large libraries
+  responsive.
+
 ## [1.4.2] - 2026-12-20
 
 ### Fixed

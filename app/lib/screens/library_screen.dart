@@ -1383,10 +1383,7 @@ class _LibraryScreenState extends State<LibraryScreen>
 
   MediaPlaylist? _desktopPlaylist(String? playlistId) {
     if (playlistId == null) return null;
-    for (final playlist in widget.library.playlists) {
-      if (playlist.id == playlistId) return playlist;
-    }
-    return null;
+    return widget.library.playlistById(playlistId);
   }
 
   List<MediaTrack> get _playbackQueue {
@@ -1394,12 +1391,13 @@ class _LibraryScreenState extends State<LibraryScreen>
       return widget.library.tracks;
     }
     final playlist = _desktopPlaylist(_desktopPlaylistId);
+    final playlistPaths = playlist?.trackPaths.toSet();
     return widget.library.tracks.where((track) {
       if (playlist?.kind != MediaKind.mixed &&
           track.kind != _desktopMediaKind) {
         return false;
       }
-      return playlist == null || playlist.trackPaths.contains(track.path);
+      return playlistPaths == null || playlistPaths.contains(track.path);
     }).toList();
   }
 
@@ -2296,12 +2294,13 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 
   Future<void> _addTrackToSpofflinePlaylist(MediaPlaylist playlist) async {
+    final playlistPaths = playlist.trackPaths.toSet();
     final availableTracks = widget.library.tracks
         .where(
           (track) =>
               (playlist.kind == MediaKind.mixed ||
                   track.kind == playlist.kind) &&
-              !playlist.trackPaths.contains(track.path),
+              !playlistPaths.contains(track.path),
         )
         .toList();
     if (availableTracks.isEmpty) {
@@ -3521,17 +3520,18 @@ class _LibraryScreenState extends State<LibraryScreen>
   Widget _buildDesktopPlaylistItem(MediaPlaylist playlist) {
     final selected = playlist.id == _desktopPlaylistId;
     final colors = Theme.of(context).colorScheme;
-    final customIcon = playlist.iconPath != null &&
-        File(playlist.iconPath!).existsSync();
+    final iconPath = playlist.iconPath;
     final icon = ClipRRect(
       borderRadius: BorderRadius.circular(7),
       child: SizedBox(
         width: 34,
         height: 34,
-        child: customIcon
+        child: iconPath != null
             ? Image.file(
-                File(playlist.iconPath!),
+                File(iconPath),
                 fit: BoxFit.cover,
+                cacheWidth:
+                    (34 * MediaQuery.devicePixelRatioOf(context)).round(),
                 errorBuilder: (context, error, stackTrace) => Icon(
                   playlist.kind == MediaKind.audio
                       ? Icons.queue_music
@@ -3789,7 +3789,6 @@ class _LibraryScreenState extends State<LibraryScreen>
   Widget _buildDesktopTrackRow(MediaTrack track) {
     final selected = track.path == _selectedTrack?.path;
     final playlist = _desktopPlaylist(_desktopPlaylistId);
-    final available = File(track.path).existsSync();
     final colors = Theme.of(context).colorScheme;
     if (track.kind == MediaKind.video) {
       final itemColor = selected ? colors.error : colors.onSurfaceVariant;
@@ -3824,14 +3823,19 @@ class _LibraryScreenState extends State<LibraryScreen>
                           ),
                         ),
                         const SizedBox(height: 2),
-                        Text(
-                          available
-                              ? track.extension
-                              : _text('File unavailable', 'Dosya kullanılamıyor'),
-                          maxLines: 1,
-                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: selected ? colors.error : null,
+                        _TrackAvailabilityLabel(
+                          path: track.path,
+                          extension: track.extension,
+                          unavailableLabel: _text(
+                            'File unavailable',
+                            'Dosya kullanılamıyor',
                           ),
+                          checkErrorLabel: _text(
+                            'Could not check file',
+                            'Dosya kontrol edilemedi',
+                          ),
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: selected ? colors.error : null),
                         ),
                       ],
                     ),
@@ -3868,11 +3872,18 @@ class _LibraryScreenState extends State<LibraryScreen>
               : Icons.movie_outlined,
         ),
         title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text(
-          available
-              ? track.extension
-              : _text('File unavailable', 'Dosya kullanılamıyor'),
-          maxLines: 1,
+        subtitle: _TrackAvailabilityLabel(
+          path: track.path,
+          extension: track.extension,
+          unavailableLabel: _text(
+            'File unavailable',
+            'Dosya kullanılamıyor',
+          ),
+          checkErrorLabel: _text(
+            'Could not check file',
+            'Dosya kontrol edilemedi',
+          ),
+          style: Theme.of(context).textTheme.bodySmall,
         ),
         onTap: () => _playTrack(track),
         trailing: Row(
@@ -4505,19 +4516,23 @@ class _LibraryScreenState extends State<LibraryScreen>
                             setState(() => _desktopPlaylistId = null),
                       ),
                       ...playlists.map((playlist) {
-                        final hasCustomIcon =
-                            playlist.iconPath != null &&
-                            File(playlist.iconPath!).existsSync();
+                        final iconPath = playlist.iconPath;
                         return Padding(
                           padding: const EdgeInsets.only(left: 6),
                           child: ChoiceChip(
-                            avatar: hasCustomIcon
+                            avatar: iconPath != null
                                 ? ClipOval(
                                     child: Image.file(
-                                      File(playlist.iconPath!),
+                                      File(iconPath),
                                       width: 20,
                                       height: 20,
                                       fit: BoxFit.cover,
+                                      cacheWidth:
+                                          (20 *
+                                                  MediaQuery.devicePixelRatioOf(
+                                                    context,
+                                                  ))
+                                              .round(),
                                       errorBuilder:
                                           (context, error, stackTrace) => Icon(
                                             playlist.kind == MediaKind.audio
@@ -4666,6 +4681,55 @@ class _LibraryScreenState extends State<LibraryScreen>
 }
 
 enum _SpofflinePage { home, playlists, playlist, settings }
+
+class _TrackAvailabilityLabel extends StatefulWidget {
+  const _TrackAvailabilityLabel({
+    required this.path,
+    required this.extension,
+    required this.unavailableLabel,
+    required this.checkErrorLabel,
+    required this.style,
+  });
+
+  final String path;
+  final String extension;
+  final String unavailableLabel;
+  final String checkErrorLabel;
+  final TextStyle? style;
+
+  @override
+  State<_TrackAvailabilityLabel> createState() =>
+      _TrackAvailabilityLabelState();
+}
+
+class _TrackAvailabilityLabelState extends State<_TrackAvailabilityLabel> {
+  late Future<bool> _availability;
+
+  @override
+  void initState() {
+    super.initState();
+    _availability = File(widget.path).exists();
+  }
+
+  @override
+  void didUpdateWidget(covariant _TrackAvailabilityLabel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _availability = File(widget.path).exists();
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<bool>(
+    future: _availability,
+    builder: (context, snapshot) {
+      final label = snapshot.hasError
+          ? widget.checkErrorLabel
+          : snapshot.data == false
+          ? widget.unavailableLabel
+          : widget.extension;
+      return Text(label, maxLines: 1, style: widget.style);
+    },
+  );
+}
 
 enum _PlaylistMenuAction { rename, changeIcon, merge, delete }
 

@@ -19,9 +19,22 @@ class LocalLibrary {
   final bool _isAndroid;
   final List<MediaTrack> _tracks = [];
   final List<MediaPlaylist> _playlists = [];
+  List<MediaTrack>? _tracksSnapshot;
 
-  List<MediaTrack> get tracks => List.unmodifiable(_tracks);
+  List<MediaTrack> get tracks =>
+      _tracksSnapshot ??= List<MediaTrack>.unmodifiable(_tracks);
   List<MediaPlaylist> get playlists => List.unmodifiable(_playlists);
+
+  MediaPlaylist? playlistById(String id) {
+    for (final playlist in _playlists) {
+      if (playlist.id == id) return playlist;
+    }
+    return null;
+  }
+
+  void _invalidateTracksSnapshot() {
+    _tracksSnapshot = null;
+  }
   Set<String> get importedAndroidSourceUris => {
     for (final track in _tracks)
       if (track.sourceUri != null) track.sourceUri!,
@@ -64,6 +77,7 @@ class LocalLibrary {
         );
       }
 
+      _invalidateTracksSnapshot();
       _tracks
         ..clear()
         ..addAll(decoded.map(MediaTrack.fromJson));
@@ -211,6 +225,7 @@ class LocalLibrary {
         sourceUri: file.sourceUri,
       );
       _tracks.add(track);
+      _invalidateTracksSnapshot();
       tracksBySourceUri[file.sourceUri] = track;
       importedTrackPaths.add(track.path);
       newlyImportedPaths.add(track.path);
@@ -256,6 +271,7 @@ class LocalLibrary {
       _tracks
         ..clear()
         ..addAll(previousTracks);
+      _invalidateTracksSnapshot();
       _playlists
         ..clear()
         ..addAll(previousPlaylists);
@@ -438,10 +454,12 @@ class LocalLibrary {
     final previous = _tracks[index];
     final renamed = previous.copyWith(title: trimmedTitle);
     _tracks[index] = renamed;
+    _invalidateTracksSnapshot();
     try {
       await _save();
     } catch (_) {
       _tracks[index] = previous;
+      _invalidateTracksSnapshot();
       rethrow;
     }
     return renamed;
@@ -571,6 +589,7 @@ class LocalLibrary {
           kind: sourceTrack.kind,
         );
         _tracks.add(track);
+        _invalidateTracksSnapshot();
         tracksByPath[pathKey] = track;
         added++;
         importedTracks.add(track);
@@ -584,6 +603,7 @@ class LocalLibrary {
       if (added > 0) await _save();
     } catch (_) {
       _tracks.removeRange(initialTrackCount, _tracks.length);
+      _invalidateTracksSnapshot();
       for (final copiedPath in copiedPaths) {
         final file = File(copiedPath);
         if (await file.exists()) await file.delete();
@@ -602,6 +622,7 @@ class LocalLibrary {
     if (index < 0) return;
 
     _tracks.removeAt(index);
+    _invalidateTracksSnapshot();
     final previousPlaylists = List<MediaPlaylist>.of(_playlists);
     for (var playlistIndex = 0;
         playlistIndex < _playlists.length;
@@ -620,6 +641,7 @@ class LocalLibrary {
       await _savePlaylists();
     } catch (_) {
       _tracks.insert(index, track);
+      _invalidateTracksSnapshot();
       _playlists
         ..clear()
         ..addAll(previousPlaylists);

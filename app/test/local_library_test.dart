@@ -53,6 +53,31 @@ void main() {
   });
 
   test(
+    'track snapshots stay immutable and stable as the library changes',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final supportDirectory = await Directory.systemTemp.createTemp();
+      final source = File('${supportDirectory.path}/song.mp3');
+      await source.writeAsBytes([1, 2, 3]);
+      addTearDown(() => supportDirectory.delete(recursive: true));
+
+      final library = LocalLibrary(preferences, supportDirectory, false);
+      final emptySnapshot = library.tracks;
+      final track = (await library.importAndGetTracks([source.path])).single;
+      final importedSnapshot = library.tracks;
+
+      expect(emptySnapshot, isEmpty);
+      expect(importedSnapshot.single.title, 'song');
+      await library.renameTrack(track, 'renamed');
+
+      expect(importedSnapshot.single.title, 'song');
+      expect(library.tracks.single.title, 'renamed');
+      expect(() => importedSnapshot.add(track), throwsUnsupportedError);
+    },
+  );
+
+  test(
     'desktop selection keeps the original path and restores play position',
     () async {
       SharedPreferences.setMockInitialValues({});
