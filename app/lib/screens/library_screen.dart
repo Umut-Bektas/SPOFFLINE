@@ -1020,7 +1020,8 @@ class _LibraryScreenState extends State<LibraryScreen>
                       ),
                     ),
                   ),
-                  _buildDesktopPlayerBar(colors),
+                  if (_desktopMediaKind == MediaKind.audio)
+                    _buildDesktopPlayerBar(colors),
                 ],
               ),
             ),
@@ -1392,32 +1393,17 @@ class _LibraryScreenState extends State<LibraryScreen>
             ],
           ),
         ),
-        if (_selectedTrack?.kind == MediaKind.video &&
-            _desktopMediaKind == MediaKind.video)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
-            child: AspectRatio(
-              aspectRatio: 16 / 9,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(14),
-                child: Video(controller: _videoController),
-              ),
-            ),
-          ),
         Expanded(
-          child: tracks.isEmpty
+          child: _desktopMediaKind == MediaKind.video
+              ? _buildDesktopVideoBrowser(playlist: playlist, tracks: tracks)
+              : tracks.isEmpty
               ? Center(
                   child: Text(
                     playlist == null
-                        ? _desktopMediaKind == MediaKind.audio
-                              ? _text(
-                                  'Add MP3 files to start your music library.',
-                                  'Müzik kitaplığınız için MP3 dosyaları ekleyin.',
-                                )
-                              : _text(
-                                  'Add MP4 files to start your video library.',
-                                  'Video kitaplığınız için MP4 dosyaları ekleyin.',
-                                )
+                        ? _text(
+                            'Add MP3 files to start your music library.',
+                            'Müzik kitaplığınız için MP3 dosyaları ekleyin.',
+                          )
                         : _text(
                             'This playlist is empty. Add tracks from the menu.',
                             'Bu çalma listesi boş. Menüden parçalar ekleyin.',
@@ -1433,6 +1419,126 @@ class _LibraryScreenState extends State<LibraryScreen>
                 ),
         ),
       ],
+    );
+  }
+
+  Widget _buildDesktopVideoBrowser({
+    required MediaPlaylist? playlist,
+    required List<MediaTrack> tracks,
+  }) {
+    final selectedTrack = _selectedTrack;
+    final selectedVideo =
+        selectedTrack != null &&
+        selectedTrack.kind == MediaKind.video &&
+        tracks.any((track) => track.path == selectedTrack.path);
+    final colors = Theme.of(context).colorScheme;
+    final listWidth = MediaQuery.sizeOf(context).width < 1100 ? 220.0 : 260.0;
+    final emptyMessage = playlist == null
+        ? _text(
+            'No videos yet. Add MP4 files to your library.',
+            'Henüz video yok. Kitaplığınıza MP4 dosyaları ekleyin.',
+          )
+        : _text('This playlist is empty.', 'Bu çalma listesi boş.');
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: ColoredBox(
+                color: Colors.black,
+                child: selectedVideo
+                    ? Video(controller: _videoController)
+                    : Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.video_library_outlined,
+                              size: 48,
+                              color: Colors.white54,
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              tracks.isEmpty
+                                  ? emptyMessage
+                                  : _text(
+                                      'Select a video from the list.',
+                                      'Listeden bir video seçin.',
+                                    ),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: Colors.white70),
+                            ),
+                          ],
+                        ),
+                      ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 16),
+          SizedBox(
+            width: listWidth,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: colors.outlineVariant),
+              ),
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            playlist == null
+                                ? _text('Video library', 'Video kitaplığı')
+                                : _text(
+                                    'Playlist videos',
+                                    'Çalma listesi videoları',
+                                  ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                        ),
+                        Text(
+                          '${tracks.length}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  Divider(height: 1, color: colors.outlineVariant),
+                  Expanded(
+                    child: tracks.isEmpty
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Text(
+                                emptyMessage,
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ),
+                          )
+                        : ListView.builder(
+                            padding: const EdgeInsets.all(8),
+                            itemCount: tracks.length,
+                            itemBuilder: (context, index) =>
+                                _buildDesktopTrackRow(tracks[index]),
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1789,6 +1895,8 @@ class _LibraryScreenState extends State<LibraryScreen>
 
   Widget _buildPlayerCard() {
     final track = _selectedTrack;
+    final useBuiltInVideoControls =
+        Platform.isWindows && track?.kind == MediaKind.video;
     return Card(
       color: Theme.of(context).colorScheme.surface,
       elevation: 0,
@@ -1862,48 +1970,52 @@ class _LibraryScreenState extends State<LibraryScreen>
                 textAlign: TextAlign.center,
               ),
             ],
-            const SizedBox(height: 12),
-            _buildSeekBar(),
-            _buildVolumeControl(),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                IconButton(
-                  tooltip: _text('Previous', 'Önceki'),
-                  onPressed: _selectedTrack == null ? null : _playPrevious,
-                  icon: const Icon(Icons.skip_previous_rounded),
-                ),
-                StreamBuilder<bool>(
-                  stream: _player.stream.playing,
-                  initialData: false,
-                  builder: (context, snapshot) {
-                    final playing = snapshot.data ?? false;
-                    return FilledButton.tonal(
-                      onPressed: track == null || _busy
-                          ? null
-                          : () => _player.playOrPause(),
-                      child: _busy
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Icon(
-                              playing
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded,
-                              size: 28,
-                            ),
-                    );
-                  },
-                ),
-                IconButton(
-                  tooltip: _text('Next', 'Sonraki'),
-                  onPressed: _selectedTrack == null ? null : _playNext,
-                  icon: const Icon(Icons.skip_next_rounded),
-                ),
-              ],
-            ),
+            if (!useBuiltInVideoControls) ...[
+              const SizedBox(height: 12),
+              _buildSeekBar(),
+              _buildVolumeControl(),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    tooltip: _text('Previous', 'Önceki'),
+                    onPressed: _selectedTrack == null ? null : _playPrevious,
+                    icon: const Icon(Icons.skip_previous_rounded),
+                  ),
+                  StreamBuilder<bool>(
+                    stream: _player.stream.playing,
+                    initialData: false,
+                    builder: (context, snapshot) {
+                      final playing = snapshot.data ?? false;
+                      return FilledButton.tonal(
+                        onPressed: track == null || _busy
+                            ? null
+                            : () => _player.playOrPause(),
+                        child: _busy
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : Icon(
+                                playing
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                                size: 28,
+                              ),
+                      );
+                    },
+                  ),
+                  IconButton(
+                    tooltip: _text('Next', 'Sonraki'),
+                    onPressed: _selectedTrack == null ? null : _playNext,
+                    icon: const Icon(Icons.skip_next_rounded),
+                  ),
+                ],
+              ),
+            ],
             if (Platform.isAndroid) ...[
               const SizedBox(height: 8),
               Text(

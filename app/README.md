@@ -39,8 +39,11 @@ update. Windows also has a unified library layout with collapsible music and
 video playlist navigation, custom playlist images, editable playlist and song
 names, and a switch back to the classic layout. The classic Windows layout has
 the same collapsible playlist sidebar, with video entries styled as a compact
-MP4 list. Android keeps its existing responsive library layout. On Android,
-the app opens the official APK download and the user approves the installation.
+MP4 list. Windows video playback uses the main viewing area with built-in
+player controls and a visible video selector, without the app's duplicate
+playback controls. Android keeps its existing responsive library layout. On
+Android, the app opens the official APK download and the user approves the
+installation.
 
 Windows installer (requires Windows, the Visual Studio C++ desktop workload,
 and Inno Setup 6):
@@ -78,9 +81,9 @@ key. Version-tag builds publish the Windows installer and portable ZIP but do
 not build an APK. The persistent key is required for Android APK updates to
 install instead of being rejected as a different app. Artifact names include
 the app version and workflow run number, for example
-`spoffline-windows-installer-v1.3.0-build-<run>`.
+`spoffline-windows-installer-v1.3.1-build-<run>`.
 The matching
-`spoffline-windows-portable-v1.3.0-build-<run>` artifact contains the portable
+`spoffline-windows-portable-v1.3.1-build-<run>` artifact contains the portable
 ZIP with the executable and all required runtime files. Authorized Windows
 releases include both the installer and portable ZIP.
 

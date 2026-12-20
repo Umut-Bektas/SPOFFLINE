@@ -26,6 +26,8 @@
   and selective-download designs.
 - [x] MVP implementation: local library, MP3/MP4 playback, player controls,
   and offline persistence.
+- [x] Windows video layout: full-height integrated player, built-in controls,
+  visible video selection list, and no duplicate app controls during playback.
 - [ ] Customization: theme modes, theme packages, wallpaper, visualizers, and
   clock module.
 - [ ] Integrations: free API adapters, metadata/artwork/lyrics, and fallbacks.

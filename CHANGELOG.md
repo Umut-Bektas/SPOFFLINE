@@ -7,16 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.2.1] - 2026-12-19
+## [1.3.1] - 2026-12-20
 
 ### Changed
 
-- Batch local media imports and deduplicate paths to reduce library update work.
-- Report when no public GitHub release is available instead of claiming the app
-  is up to date.
-- Publish Windows and signed Android release assets together; keep signing
-  credentials out of pull request and manual validation workflows.
-- Cache Flutter and Pub dependencies in CI.
+- Give Windows video playback a full-height viewing area with a visible video
+  selector and built-in player controls; hide the app's duplicate controls
+  while videos play.
 
 ## [1.3.0] - 2026-12-19
 
@@ -29,6 +26,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Windows-only release publishing so missing Android signing credentials do
   not block desktop updates; update checks clearly report when a release has no
   matching platform asset.
+
+## [1.2.1] - 2026-12-19
+
+### Changed
+
+- Batch local media imports and deduplicate paths to reduce library update work.
+- Report when no public GitHub release is available instead of claiming the app
+  is up to date.
+- Publish Windows and signed Android release assets together; keep signing
+  credentials out of pull request and manual validation workflows.
+- Cache Flutter and Pub dependencies in CI.
 
 ## [1.1.0] - 2026-12-19
 
