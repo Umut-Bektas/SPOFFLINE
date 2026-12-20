@@ -40,9 +40,9 @@
   additional languages.
 - [ ] Verification: tests, accessibility, security review of theme isolation,
   and platform validation.
-- [ ] Release setup: configure the Android signing keystore secrets in GitHub
-  Actions before publishing versioned update releases. Android tag releases
-  now require the signed APK and all Windows assets to succeed before publish.
+- [x] Release setup: configure the Android signing keystore secrets in GitHub
+  Actions and publish versioned Windows and Android update assets. Release
+  `v1.3.1` completed successfully; Windows code signing remains deferred.
 
 ## Explicit constraint
 
