@@ -820,8 +820,8 @@ class _LibraryScreenState extends State<LibraryScreen>
                 const SizedBox(height: 12),
                 Text(
                   totalBytes == null
-                      ? '${_updateDownloadBytes} $byteUnit'
-                      : '${_updateDownloadBytes} / $totalBytes $byteUnit',
+                      ? '$_updateDownloadBytes $byteUnit'
+                      : '$_updateDownloadBytes / $totalBytes $byteUnit',
                 ),
               ],
             ),
