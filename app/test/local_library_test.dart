@@ -157,6 +157,8 @@ void main() {
       final video = File('${mediaDirectory.path}/video.mp4');
       await audio.writeAsBytes([1, 2]);
       await video.writeAsBytes([3, 4]);
+      final resolvedAudioPath = await audio.resolveSymbolicLinks();
+      final resolvedVideoPath = await video.resolveSymbolicLinks();
       addTearDown(() => supportDirectory.delete(recursive: true));
 
       final library = LocalLibrary(preferences, supportDirectory, true);
@@ -180,8 +182,8 @@ void main() {
 
       expect(playlist?.kind, MediaKind.mixed);
       expect(playlist?.trackPaths, [
-        p.canonicalize(audio.path),
-        p.canonicalize(video.path),
+        resolvedAudioPath,
+        resolvedVideoPath,
       ]);
       await library.importAndroidFolder(
         name: 'Trips',
@@ -195,8 +197,8 @@ void main() {
       await restored.load();
       expect(restored.playlists.single.kind, MediaKind.mixed);
       expect(restored.playlists.single.trackPaths, [
-        p.canonicalize(audio.path),
-        p.canonicalize(video.path),
+        resolvedAudioPath,
+        resolvedVideoPath,
       ]);
     },
   );
