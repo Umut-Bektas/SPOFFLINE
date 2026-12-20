@@ -1,27 +1,35 @@
 import 'package:path/path.dart' as p;
 
-enum MediaKind { audio, video }
+enum MediaKind { audio, video, mixed }
 
 class MediaTrack {
   const MediaTrack({
     required this.title,
     required this.path,
     required this.kind,
+    this.sourceUri,
   });
 
   final String title;
   final String path;
   final MediaKind kind;
+  final String? sourceUri;
 
   String get extension => p.extension(path).replaceFirst('.', '').toUpperCase();
 
   MediaTrack copyWith({String? title}) =>
-      MediaTrack(title: title ?? this.title, path: path, kind: kind);
+      MediaTrack(
+        title: title ?? this.title,
+        path: path,
+        kind: kind,
+        sourceUri: sourceUri,
+      );
 
-  Map<String, Object> toJson() => {
+  Map<String, Object?> toJson() => {
     'title': title,
     'path': path,
     'kind': kind.name,
+    'sourceUri': sourceUri,
   };
 
   factory MediaTrack.fromPath(String path) {
@@ -47,7 +55,11 @@ class MediaTrack {
     final title = value['title'];
     final path = value['path'];
     final kind = value['kind'];
-    if (title is! String || path is! String || kind is! String) {
+    final sourceUri = value['sourceUri'];
+    if (title is! String ||
+        path is! String ||
+        kind is! String ||
+        (sourceUri != null && sourceUri is! String)) {
       throw const FormatException('Invalid library entry fields.');
     }
 
@@ -58,6 +70,11 @@ class MediaTrack {
       );
     }
 
-    return MediaTrack(title: title, path: path, kind: track.kind);
+    return MediaTrack(
+      title: title,
+      path: path,
+      kind: track.kind,
+      sourceUri: sourceUri as String?,
+    );
   }
 }

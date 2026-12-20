@@ -7,6 +7,7 @@ class MediaPlaylist {
     required this.kind,
     required this.trackPaths,
     this.iconPath,
+    this.sourceUri,
   });
 
   final String id;
@@ -14,17 +15,21 @@ class MediaPlaylist {
   final MediaKind kind;
   final List<String> trackPaths;
   final String? iconPath;
+  final String? sourceUri;
 
   MediaPlaylist copyWith({
     String? name,
+    MediaKind? kind,
     List<String>? trackPaths,
     String? iconPath,
+    String? sourceUri,
   }) => MediaPlaylist(
     id: id,
     name: name ?? this.name,
-    kind: kind,
+    kind: kind ?? this.kind,
     trackPaths: trackPaths ?? this.trackPaths,
     iconPath: iconPath ?? this.iconPath,
+    sourceUri: sourceUri ?? this.sourceUri,
   );
 
   Map<String, Object?> toJson() => {
@@ -33,6 +38,7 @@ class MediaPlaylist {
     'kind': kind.name,
     'trackPaths': trackPaths,
     'iconPath': iconPath,
+    'sourceUri': sourceUri,
   };
 
   factory MediaPlaylist.fromJson(Object? value) {
@@ -45,6 +51,7 @@ class MediaPlaylist {
     final kindName = value['kind'];
     final trackPaths = value['trackPaths'];
     final iconPath = value['iconPath'];
+    final sourceUri = value['sourceUri'];
     final kind = MediaKind.values.where((item) => item.name == kindName);
     if (id is! String ||
         id.isEmpty ||
@@ -53,7 +60,8 @@ class MediaPlaylist {
         kind.isEmpty ||
         trackPaths is! List ||
         trackPaths.any((path) => path is! String) ||
-        (iconPath != null && iconPath is! String)) {
+        (iconPath != null && iconPath is! String) ||
+        (sourceUri != null && sourceUri is! String)) {
       throw const FormatException('Invalid playlist fields.');
     }
 
@@ -63,6 +71,7 @@ class MediaPlaylist {
       kind: kind.first,
       trackPaths: List<String>.unmodifiable(trackPaths.cast<String>()),
       iconPath: iconPath as String?,
+      sourceUri: sourceUri as String?,
     );
   }
 }

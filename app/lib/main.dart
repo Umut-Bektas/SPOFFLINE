@@ -139,6 +139,60 @@ ThemeData buildPlayerTheme(Brightness brightness, PlayerSettings settings) {
     colorScheme: scheme,
     textTheme: textTheme,
     scaffoldBackgroundColor: background,
+    cardTheme: CardThemeData(
+      elevation: 0,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+    ),
+    dialogTheme: DialogThemeData(
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      border: const OutlineInputBorder(borderRadius: BorderRadius.zero),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.zero,
+        borderSide: BorderSide(
+          color: isDark ? const Color(0xFF465047) : const Color(0xFFCBD1CC),
+        ),
+      ),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: ButtonStyle(
+        shape: const WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+        ),
+      ),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: ButtonStyle(
+        shape: const WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+        ),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: ButtonStyle(
+        shape: const WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+        ),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: ButtonStyle(
+        shape: const WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+        ),
+      ),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        shape: const WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+        ),
+      ),
+    ),
     appBarTheme: AppBarTheme(
       backgroundColor: background,
       foregroundColor: surfaceForeground,

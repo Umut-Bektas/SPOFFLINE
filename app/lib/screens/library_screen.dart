@@ -21,7 +21,8 @@ import 'package:spoffline/models/media_playlist.dart';
 import 'package:spoffline/models/media_track.dart';
 import 'package:spoffline/services/local_library.dart';
 import 'package:spoffline/services/player_settings.dart'
-    show AppLayout, PlayerSettings;
+    show AppAppearance, AppLayout, PlayerSettings;
+import 'package:spoffline/services/theme_presets.dart';
 import 'package:spoffline/services/update_service.dart';
 
 class LibraryScreen extends StatefulWidget {
@@ -51,6 +52,9 @@ class _LibraryScreenState extends State<LibraryScreen>
   static const _androidUpdateChannel = MethodChannel(
     'dev.spoffline/update',
   );
+  static const _androidLibraryChannel = MethodChannel(
+    'dev.spoffline/library',
+  );
 
   late final Player _player = Player();
   late final VideoController _videoController = VideoController(_player);
@@ -74,11 +78,8 @@ class _LibraryScreenState extends State<LibraryScreen>
       TextEditingController();
   String _spofflineSearch = '';
   bool _spofflinePlaylistFromManager = false;
-  bool _spofflineSidebarExpanded = true;
-  bool _spofflinePlayerPanelExpanded = true;
   bool _spofflineVideoFullscreen = false;
-  bool _spofflineListView = false;
-  Timer? _spofflineVolumeTimer;
+  Timer? _searchDebounce;
   double _spofflineLastVolume = 80;
   Duration _lastQueuedPosition = Duration.zero;
   Future<void> _playbackSaveQueue = Future<void>.value();
@@ -150,7 +151,7 @@ class _LibraryScreenState extends State<LibraryScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _spofflineSearchController.dispose();
-    _spofflineVolumeTimer?.cancel();
+    _searchDebounce?.cancel();
     _updateDownloadCancellation?.cancel();
     unawaited(_savePlaybackPosition(_player.state.position));
     unawaited(_completionSubscription.cancel());
@@ -246,6 +247,103 @@ class _LibraryScreenState extends State<LibraryScreen>
     }
   }
 
+  Future<void> _importAndroidFolder() async {
+    if (!Platform.isAndroid || _libraryBusy) return;
+    setState(() => _libraryBusy = true);
+    try {
+      final treeUri = await FilePicker.pickDirectory(
+        dialogTitle: _text('Choose a media folder', 'Medya klasörü seçin'),
+      );
+      if (treeUri == null || !mounted) return;
+
+      final supportDirectory = await getApplicationSupportDirectory();
+      final result = await _androidLibraryChannel
+          .invokeMapMethod<String, Object?>('importFolder', {
+            'treeUri': treeUri.toString(),
+            'destinationPath': '${supportDirectory.path}/media',
+            'existingSourceUris': widget.library.importedAndroidSourceUris
+                .toList(),
+          });
+      if (!mounted || result == null) return;
+
+      final folderName = result['folderName'];
+      final rawFiles = result['files'];
+      if (folderName is! String || rawFiles is! List) {
+        throw const FormatException('The folder import response is invalid.');
+      }
+      final files = rawFiles.map((value) {
+        if (value is! Map ||
+            value['sourceUri'] is! String ||
+            value['path'] is! String ||
+            value['title'] is! String) {
+          throw const FormatException('An imported folder item is invalid.');
+        }
+        return ImportedAndroidMediaFile(
+          sourceUri: value['sourceUri'] as String,
+          path: value['path'] as String,
+          title: value['title'] as String,
+        );
+      }).toList();
+      final playlist = await widget.library.importAndroidFolder(
+        name: folderName,
+        sourceUri: treeUri.toString(),
+        files: files,
+      );
+      if (!mounted) return;
+      if (playlist == null) {
+        _showMessage(
+          _text(
+            'No MP3 or MP4 files were found in that folder.',
+            'Bu klasörde MP3 veya MP4 dosyası bulunamadı.',
+          ),
+        );
+        return;
+      }
+
+      setState(() {
+        _desktopPlaylistId = playlist.id;
+        _desktopMediaKind = playlist.kind == MediaKind.video
+            ? MediaKind.video
+            : MediaKind.audio;
+        _spofflinePage = _SpofflinePage.playlist;
+        _spofflinePlaylistFromManager = false;
+        _spofflineSearch = '';
+        _spofflineSearchController.clear();
+      });
+      _showMessage(
+        files.isEmpty
+            ? _text(
+                'This folder is already in your playlists.',
+                'Bu klasör zaten çalma listelerinde.',
+              )
+            : _text(
+                '"$folderName" added as a playlist.',
+                '"$folderName" çalma listesi olarak eklendi.',
+              ),
+      );
+    } on PlatformException catch (error) {
+      if (mounted) {
+        _showMessage(
+          _text(
+            'Folder import failed: ${error.message ?? error.code}',
+            'Klasör içe aktarılamadı: ${error.message ?? error.code}',
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        _showMessage(
+          _text(
+            'Folder import failed: $error',
+            'Klasör içe aktarılamadı: $error',
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _libraryBusy = false);
+    }
+  }
+
   Future<void> _playTrack(MediaTrack track) async {
     final available = await File(track.path).exists();
     if (!mounted) return;
@@ -268,7 +366,8 @@ class _LibraryScreenState extends State<LibraryScreen>
       _desktopMediaKind = track.kind;
       final selectedPlaylist = _desktopPlaylist(_desktopPlaylistId);
       if (selectedPlaylist != null &&
-          (selectedPlaylist.kind != track.kind ||
+          (selectedPlaylist.kind != MediaKind.mixed &&
+              selectedPlaylist.kind != track.kind ||
               !selectedPlaylist.trackPaths.contains(track.path))) {
         _desktopPlaylistId = null;
       }
@@ -669,7 +768,11 @@ class _LibraryScreenState extends State<LibraryScreen>
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            CircleAvatar(backgroundColor: color, radius: 9),
+              Container(
+                width: 18,
+                height: 18,
+                color: color,
+              ),
             const SizedBox(width: 8),
             Text(_colorHex(color)),
           ],
@@ -1081,6 +1184,103 @@ class _LibraryScreenState extends State<LibraryScreen>
     }
   }
 
+  Future<void> _mergePlaylist(MediaPlaylist source) async {
+    final destinations = widget.library.playlists
+        .where(
+          (playlist) =>
+              widget.library.canMergePlaylists(source, playlist),
+        )
+        .toList();
+    if (destinations.isEmpty) {
+      _showMessage(
+        _text(
+          'There is no compatible playlist to merge into.',
+          'Birleştirilebilecek uygun bir playlist yok.',
+        ),
+      );
+      return;
+    }
+
+    final destinationId = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(_text('Merge into', 'Şununla birleştir')),
+        children: destinations
+            .map(
+              (playlist) => SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, playlist.id),
+                child: Text(
+                  playlist.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            )
+            .toList(),
+      ),
+    );
+    if (destinationId == null || !mounted) return;
+    final destination = _desktopPlaylist(destinationId);
+    if (destination == null) return;
+
+    final move = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(_text('Merge playlists', 'Playlistleri birleştir')),
+        content: Text(
+          _text(
+            'Copy keeps both playlists. Move removes the source playlist after merging. Media files are never moved or deleted.',
+            'Kopyala iki playlisti de korur. Taşı, birleştirme sonrası kaynak playlisti siler. Medya dosyaları taşınmaz veya silinmez.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(_text('Cancel', 'İptal')),
+          ),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(_text('Copy', 'Kopyala')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(_text('Move', 'Taşı')),
+          ),
+        ],
+      ),
+    );
+    if (move == null || !mounted) return;
+
+    try {
+      await widget.library.mergePlaylists(
+        sourcePlaylistId: source.id,
+        destinationPlaylistId: destinationId,
+        move: move,
+      );
+      if (!mounted) return;
+      setState(() {
+        if (move && _desktopPlaylistId == source.id) {
+          _desktopPlaylistId = null;
+          _spofflinePage = _SpofflinePage.playlists;
+        }
+      });
+      _showMessage(
+        move
+            ? _text('Playlist moved.', 'Playlist taşındı.')
+            : _text('Playlist copied.', 'Playlist kopyalandı.'),
+      );
+    } catch (error) {
+      if (mounted) {
+        _showMessage(
+          _text(
+            'Could not merge playlists: $error',
+            'Playlistler birleştirilemedi: $error',
+          ),
+        );
+      }
+    }
+  }
+
   Future<void> _renameTrack(MediaTrack track) async {
     final title = await _promptForName(
       title: _text('Rename item', 'Öğeyi yeniden adlandır'),
@@ -1108,7 +1308,10 @@ class _LibraryScreenState extends State<LibraryScreen>
 
   Future<void> _addTrackToPlaylist(MediaTrack track) async {
     final matchingPlaylists = widget.library.playlists
-        .where((playlist) => playlist.kind == track.kind)
+        .where(
+          (playlist) =>
+              playlist.kind == track.kind || playlist.kind == MediaKind.mixed,
+        )
         .toList();
     if (matchingPlaylists.isEmpty) {
       _showMessage(
@@ -1185,14 +1388,17 @@ class _LibraryScreenState extends State<LibraryScreen>
     }
     final playlist = _desktopPlaylist(_desktopPlaylistId);
     return widget.library.tracks.where((track) {
-      if (track.kind != _desktopMediaKind) return false;
+      if (playlist?.kind != MediaKind.mixed &&
+          track.kind != _desktopMediaKind) {
+        return false;
+      }
       return playlist == null || playlist.trackPaths.contains(track.path);
     }).toList();
   }
 
   Widget _buildSpofflineWorkspace() {
     final compact = MediaQuery.sizeOf(context).width <= 768;
-    final footerHeight = compact ? 62.0 : 68.0;
+    final footerHeight = compact ? 76.0 : 78.0;
     final bottomNavHeight = compact ? 58.0 : 0.0;
     return Focus(
       autofocus: true,
@@ -1209,31 +1415,24 @@ class _LibraryScreenState extends State<LibraryScreen>
         body: SafeArea(
           child: Stack(
             children: [
-              if (compact)
-                Column(
-                  children: [
-                    Expanded(child: _buildSpofflineMain(compact: true)),
-                    _buildSpofflinePlayerBar(compact: true),
-                    _buildSpofflineBottomNavigation(),
-                  ],
-                )
-              else
-                Column(
-                  children: [
-                    Expanded(
-                      child: Row(
-                        children: [
-                          _buildSpofflineSidebar(),
-                          Expanded(
-                            child: _buildSpofflineMain(compact: false),
+              Column(
+                children: [
+                  Expanded(
+                    child: compact
+                        ? _buildSpofflineMain(compact: true)
+                        : Row(
+                            children: [
+                              _buildSpofflineSidebar(),
+                              Expanded(
+                                child: _buildSpofflineMain(compact: false),
+                              ),
+                            ],
                           ),
-                          _buildSpofflinePlayerPanel(),
-                        ],
-                      ),
-                    ),
-                    _buildSpofflinePlayerBar(compact: false),
-                  ],
-                ),
+                  ),
+                  _buildSpofflinePlayerBar(compact: compact),
+                  if (compact) _buildSpofflineBottomNavigation(),
+                ],
+              ),
               if (_spofflineVideoFullscreen)
                 Positioned.fill(
                   bottom: footerHeight + bottomNavHeight,
@@ -1247,123 +1446,77 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 
   Widget _buildSpofflineSidebar() {
-    final colors = Theme.of(context).colorScheme;
-    final expanded = _spofflineSidebarExpanded;
-    final width = expanded ? 240.0 : 64.0;
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 320),
-      curve: Curves.easeOutCubic,
-      width: width,
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        border: Border(right: BorderSide(color: colors.outlineVariant)),
-      ),
+    final playlists = widget.library.playlists;
+    return SizedBox(
+      width: 190,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(expanded ? 20 : 8, 16, 8, 18),
-            child: Row(
-              children: [
-                if (expanded) ...[
-                  Container(
-                    width: 10,
-                    height: 10,
-                    decoration: BoxDecoration(
-                      color: colors.primary,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: colors.primary.withValues(alpha: 0.45),
-                          blurRadius: 12,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'spoffline',
-                      maxLines: 1,
-                      overflow: TextOverflow.clip,
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-                IconButton(
-                  tooltip: expanded
-                      ? _text('Collapse sidebar', 'Kenar çubuğunu daralt')
-                      : _text('Expand sidebar', 'Kenar çubuğunu genişlet'),
-                  onPressed: () => setState(
-                    () => _spofflineSidebarExpanded = !expanded,
-                  ),
-                  icon: Icon(
-                    expanded
-                        ? Icons.keyboard_double_arrow_left
-                        : Icons.keyboard_double_arrow_right,
-                  ),
+          Container(
+            height: 59,
+            padding: const EdgeInsets.symmetric(horizontal: 17),
+            alignment: Alignment.centerLeft,
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surfaceContainerLow,
+              border: Border(
+                right: BorderSide(
+                  color: Theme.of(context).colorScheme.outlineVariant,
                 ),
-              ],
+                bottom: BorderSide(
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                ),
+              ),
+            ),
+            child: const Text(
+              'spoffline',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
             ),
           ),
           _buildSpofflineNavItem(
             page: _SpofflinePage.home,
-            icon: Icons.home_outlined,
-            label: _text('Home', 'Ana sayfa'),
-            expanded: expanded,
+            icon: Icons.library_music_outlined,
+            label: _text('Library', 'Kitaplık'),
           ),
           _buildSpofflineNavItem(
             page: _SpofflinePage.playlists,
             icon: Icons.queue_music_outlined,
             label: _text('Playlists', 'Çalma listeleri'),
-            expanded: expanded,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(17, 18, 8, 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _text('PLAYLISTS', 'ÇALMA LİSTELERİ'),
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: _text('New playlist', 'Yeni çalma listesi'),
+                  onPressed: () => unawaited(
+                    _createPlaylist(openInEditor: true),
+                  ),
+                  icon: const Icon(Icons.add, size: 20),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: ListView.builder(
+              itemCount: playlists.length,
+              itemBuilder: (context, index) =>
+                  _buildSpofflineSidebarPlaylist(playlists[index]),
+            ),
           ),
           _buildSpofflineNavItem(
             page: _SpofflinePage.settings,
             icon: Icons.settings_outlined,
             label: _text('Settings', 'Ayarlar'),
-            expanded: expanded,
           ),
-          if (expanded) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 24, 12, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      _text('PLAYLISTS', 'ÇALMA LİSTELERİ'),
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: colors.onSurfaceVariant,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: _text('New playlist', 'Yeni çalma listesi'),
-                    onPressed: () => unawaited(
-                      _createPlaylist(
-                        openInEditor: true,
-                        fromPlaylistManager: false,
-                      ),
-                    ),
-                    icon: const Icon(Icons.add, size: 20),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
-                children: widget.library.playlists
-                    .map(_buildSpofflineSidebarPlaylist)
-                    .toList(),
-              ),
-            ),
-          ] else
-            const Spacer(),
         ],
       ),
     );
@@ -1373,53 +1526,40 @@ class _LibraryScreenState extends State<LibraryScreen>
     required _SpofflinePage page,
     required IconData icon,
     required String label,
-    required bool expanded,
   }) {
     final colors = Theme.of(context).colorScheme;
     final selected = _spofflinePage == page ||
         (page == _SpofflinePage.home &&
             _spofflinePage == _SpofflinePage.playlist);
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: expanded ? 10 : 8, vertical: 2),
-      child: Tooltip(
-        message: label,
-        child: Material(
-          color: selected ? colors.primaryContainer : Colors.transparent,
-          borderRadius: BorderRadius.circular(9),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(9),
-            onTap: () => _showSpofflinePage(page),
-            child: SizedBox(
-              height: 44,
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: expanded ? 12 : 0),
-                child: Row(
-                  mainAxisAlignment: expanded
-                      ? MainAxisAlignment.start
-                      : MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      icon,
-                      size: 20,
-                      color: selected
-                          ? colors.onPrimaryContainer
-                          : colors.onSurfaceVariant,
-                    ),
-                    if (expanded) ...[
-                      const SizedBox(width: 12),
-                      Text(
-                        label,
-                        style: TextStyle(
-                          color: selected
-                              ? colors.onPrimaryContainer
-                              : colors.onSurfaceVariant,
-                          fontWeight: selected ? FontWeight.w600 : null,
-                        ),
-                      ),
-                    ],
-                  ],
+    return Container(
+      decoration: BoxDecoration(
+        color: selected ? colors.surfaceContainerHighest : null,
+        border: selected
+            ? Border(left: BorderSide(color: colors.primary, width: 3))
+            : null,
+      ),
+      child: InkWell(
+        onTap: () => _showSpofflinePage(page),
+        child: SizedBox(
+          height: 44,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(
+              children: [
+                Icon(
+                  icon,
+                  size: 19,
+                  color: selected ? colors.primary : colors.onSurfaceVariant,
                 ),
-              ),
+                const SizedBox(width: 11),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: selected ? colors.onSurface : colors.onSurfaceVariant,
+                    fontWeight: selected ? FontWeight.w600 : null,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -1431,44 +1571,44 @@ class _LibraryScreenState extends State<LibraryScreen>
     final colors = Theme.of(context).colorScheme;
     final selected = _spofflinePage == _SpofflinePage.playlist &&
         playlist.id == _desktopPlaylistId;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Material(
-        color: selected ? colors.primaryContainer : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: () => _openSpofflinePlaylist(playlist),
-          child: SizedBox(
-            height: 42,
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 38,
-                  child: Center(child: _buildPlaylistArtwork(playlist, 25)),
-                ),
-                Expanded(
+    return Container(
+      decoration: BoxDecoration(
+        color: selected ? colors.surfaceContainerHighest : null,
+        border: selected
+            ? Border(left: BorderSide(color: colors.primary, width: 3))
+            : null,
+      ),
+      child: SizedBox(
+        height: 42,
+        child: Row(
+          children: [
+            const SizedBox(width: 14),
+            _buildPlaylistArtwork(playlist, 24),
+            const SizedBox(width: 9),
+            Expanded(
+              child: InkWell(
+                onTap: () => _openSpofflinePlaylist(playlist),
+                child: Align(
+                  alignment: Alignment.centerLeft,
                   child: Text(
                     playlist.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: selected
-                          ? colors.onPrimaryContainer
-                          : colors.onSurfaceVariant,
+                      color: selected ? colors.onSurface : colors.onSurfaceVariant,
                     ),
                   ),
                 ),
-                PopupMenuButton<_PlaylistMenuAction>(
-                  tooltip: _text('Playlist options', 'Çalma listesi ayarları'),
-                  onSelected: (action) =>
-                      _handleSpofflinePlaylistAction(action, playlist),
-                  itemBuilder: _buildPlaylistMenuItems,
-                  iconSize: 18,
-                ),
-              ],
+              ),
             ),
-          ),
+            PopupMenuButton<_PlaylistMenuAction>(
+              tooltip: _text('Playlist options', 'Çalma listesi ayarları'),
+              onSelected: (action) =>
+                  _handleSpofflinePlaylistAction(action, playlist),
+              itemBuilder: _buildPlaylistMenuItems,
+              iconSize: 18,
+            ),
+          ],
         ),
       ),
     );
@@ -1476,33 +1616,35 @@ class _LibraryScreenState extends State<LibraryScreen>
 
   Widget _buildPlaylistArtwork(MediaPlaylist playlist, double size) {
     final iconPath = playlist.iconPath;
-    final customIcon = iconPath != null && File(iconPath).existsSync();
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(size * 0.22),
-      child: SizedBox(
-        width: size,
-        height: size,
-        child: customIcon
-            ? Image.file(
-                File(iconPath),
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) => Icon(
-                  playlist.kind == MediaKind.audio
-                      ? Icons.queue_music
-                      : Icons.video_library_outlined,
-                ),
-              )
-            : ColoredBox(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                child: Icon(
-                  playlist.kind == MediaKind.audio
-                      ? Icons.queue_music
-                      : Icons.video_library_outlined,
-                ),
+    return SizedBox(
+      width: size,
+      height: size,
+      child: iconPath != null
+          ? Image.file(
+              File(iconPath),
+              fit: BoxFit.cover,
+              cacheWidth: (size * MediaQuery.devicePixelRatioOf(context))
+                  .round(),
+              errorBuilder: (context, error, stackTrace) => _playlistIcon(
+                playlist,
+                size,
               ),
-      ),
+            )
+          : _playlistIcon(playlist, size),
     );
   }
+
+  Widget _playlistIcon(MediaPlaylist playlist, double size) => ColoredBox(
+    color: Theme.of(context).colorScheme.surfaceContainerHighest,
+    child: Icon(
+      playlist.kind == MediaKind.video
+          ? Icons.video_library_outlined
+          : playlist.kind == MediaKind.mixed
+          ? Icons.folder_outlined
+          : Icons.queue_music,
+      size: size * 0.68,
+    ),
+  );
 
   List<PopupMenuEntry<_PlaylistMenuAction>> _buildPlaylistMenuItems(
     BuildContext context,
@@ -1514,6 +1656,10 @@ class _LibraryScreenState extends State<LibraryScreen>
     PopupMenuItem(
       value: _PlaylistMenuAction.changeIcon,
       child: Text(_text('Change image', 'Görseli değiştir')),
+    ),
+    PopupMenuItem(
+      value: _PlaylistMenuAction.merge,
+      child: Text(_text('Merge into playlist', 'Başka listeyle birleştir')),
     ),
     PopupMenuItem(
       value: _PlaylistMenuAction.delete,
@@ -1535,6 +1681,9 @@ class _LibraryScreenState extends State<LibraryScreen>
       case _PlaylistMenuAction.delete:
         unawaited(_deletePlaylist(playlist));
         break;
+      case _PlaylistMenuAction.merge:
+        unawaited(_mergePlaylist(playlist));
+        break;
     }
   }
 
@@ -1554,7 +1703,9 @@ class _LibraryScreenState extends State<LibraryScreen>
     bool fromPlaylistManager = false,
   }) {
     setState(() {
-      _desktopMediaKind = playlist.kind;
+      if (playlist.kind != MediaKind.mixed) {
+        _desktopMediaKind = playlist.kind;
+      }
       _desktopPlaylistId = playlist.id;
       _spofflinePlaylistFromManager = fromPlaylistManager;
       _spofflinePage = _SpofflinePage.playlist;
@@ -1568,27 +1719,24 @@ class _LibraryScreenState extends State<LibraryScreen>
       children: [
         _buildSpofflineTopBar(compact: compact),
         Expanded(
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 220),
-            child: switch (_spofflinePage) {
-              _SpofflinePage.home => _buildSpofflineHome(
-                key: const ValueKey('home'),
-                compact: compact,
-              ),
-              _SpofflinePage.playlists => _buildSpofflinePlaylistsPage(
-                key: const ValueKey('playlists'),
-                compact: compact,
-              ),
-              _SpofflinePage.playlist => _buildSpofflinePlaylistPage(
-                key: ValueKey('playlist:$_desktopPlaylistId'),
-                compact: compact,
-              ),
-              _SpofflinePage.settings => _buildSpofflineSettingsPage(
-                key: const ValueKey('settings'),
-                compact: compact,
-              ),
-            },
-          ),
+          child: switch (_spofflinePage) {
+            _SpofflinePage.home => _buildSpofflineHome(
+              key: const ValueKey('home'),
+              compact: compact,
+            ),
+            _SpofflinePage.playlists => _buildSpofflinePlaylistsPage(
+              key: const ValueKey('playlists'),
+              compact: compact,
+            ),
+            _SpofflinePage.playlist => _buildSpofflinePlaylistPage(
+              key: ValueKey('playlist:$_desktopPlaylistId'),
+              compact: compact,
+            ),
+            _SpofflinePage.settings => _buildSpofflineSettingsPage(
+              key: const ValueKey('settings'),
+              compact: compact,
+            ),
+          },
         ),
       ],
     );
@@ -1596,117 +1744,158 @@ class _LibraryScreenState extends State<LibraryScreen>
 
   Widget _buildSpofflineTopBar({required bool compact}) {
     final colors = Theme.of(context).colorScheme;
+    final isLibrary = _spofflinePage == _SpofflinePage.home;
+    final showSearch = _spofflinePage != _SpofflinePage.settings;
+    final title = switch (_spofflinePage) {
+      _SpofflinePage.home => _text('My library', 'Kitaplığım'),
+      _SpofflinePage.playlists => _text('Playlists', 'Listeler'),
+      _SpofflinePage.playlist =>
+        _desktopPlaylist(_desktopPlaylistId)?.name ??
+            _text('Playlist', 'Çalma listesi'),
+      _SpofflinePage.settings => _text('Settings', 'Ayarlar'),
+    };
     final searchField = TextField(
       controller: _spofflineSearchController,
-      onChanged: (value) => setState(() => _spofflineSearch = value.trim()),
+      onChanged: (value) {
+        _searchDebounce?.cancel();
+        _searchDebounce = Timer(const Duration(milliseconds: 140), () {
+          if (mounted) setState(() => _spofflineSearch = value.trim());
+        });
+      },
       textInputAction: TextInputAction.search,
       decoration: InputDecoration(
         hintText: _text(
           _spofflinePage == _SpofflinePage.playlists
-              ? 'Search playlists...'
-              : 'Search tracks, videos, playlists...',
+              ? 'Search playlists'
+              : 'Search tracks',
           _spofflinePage == _SpofflinePage.playlists
-              ? 'Çalma listelerinde ara...'
-              : 'Parça, video ve çalma listelerinde ara...',
+              ? 'Listelerde ara'
+              : 'Parçalarda ara',
         ),
-        prefixIcon: const Icon(Icons.search),
+        prefixIcon: const Icon(Icons.search, size: 20),
         filled: true,
         fillColor: colors.surfaceContainerLow,
-        contentPadding: const EdgeInsets.symmetric(vertical: 10),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide(color: colors.outlineVariant),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 10,
+          vertical: 9,
         ),
+        border: const OutlineInputBorder(borderRadius: BorderRadius.zero),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.zero,
           borderSide: BorderSide(color: colors.outlineVariant),
         ),
       ),
     );
-    final modeSwitch = SegmentedButton<MediaKind>(
-      showSelectedIcon: false,
-      segments: [
-        ButtonSegment(
-          value: MediaKind.audio,
-          icon: const Icon(Icons.music_note_rounded, size: 18),
-          label: Text(_text('Audio', 'Ses')),
-        ),
-        ButtonSegment(
-          value: MediaKind.video,
-          icon: const Icon(Icons.movie_outlined, size: 18),
-          label: Text(_text('Video', 'Video')),
-        ),
+    final mediaTabs = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _buildMediaTab(MediaKind.audio, _text('Music', 'Müzik')),
+        _buildMediaTab(MediaKind.video, _text('Video', 'Video')),
       ],
-      selected: {_desktopMediaKind},
-      onSelectionChanged: (selection) {
+    );
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: colors.outlineVariant)),
+      ),
+      padding: EdgeInsets.fromLTRB(
+        compact ? 14 : 24,
+        compact ? 14 : 18,
+        compact ? 14 : 24,
+        12,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (Platform.isWindows && isLibrary)
+                TextButton.icon(
+                  onPressed: _libraryBusy ? null : _scanFolder,
+                  icon: const Icon(Icons.folder_open, size: 18),
+                  label: Text(_text('Folder', 'Klasör')),
+                ),
+              if (Platform.isAndroid &&
+                  (_spofflinePage == _SpofflinePage.home ||
+                      _spofflinePage == _SpofflinePage.playlists))
+                TextButton.icon(
+                  onPressed: _libraryBusy ? null : _importAndroidFolder,
+                  icon: const Icon(Icons.folder_open, size: 18),
+                  label: Text(_text('Folder', 'Klasör')),
+                ),
+              if (isLibrary)
+                FilledButton.icon(
+                  onPressed: _libraryBusy ? null : _addFiles,
+                  icon: _libraryBusy
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.add, size: 18),
+                  label: Text(_text('Add', 'Ekle')),
+                ),
+              if (_spofflinePage == _SpofflinePage.playlists)
+                FilledButton.icon(
+                  onPressed: () => unawaited(_createPlaylist()),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: Text(_text('New', 'Yeni')),
+                ),
+            ],
+          ),
+          if (isLibrary) ...[
+            const SizedBox(height: 10),
+            mediaTabs,
+          ],
+          if (showSearch) ...[
+            const SizedBox(height: 10),
+            searchField,
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMediaTab(MediaKind kind, String label) {
+    final selected = _desktopMediaKind == kind;
+    final colors = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: () {
         setState(() {
-          _desktopMediaKind = selection.first;
-          if (_desktopPlaylist(_desktopPlaylistId)?.kind !=
-              _desktopMediaKind) {
+          _desktopMediaKind = kind;
+          if (_desktopPlaylist(_desktopPlaylistId)?.kind != kind) {
             _desktopPlaylistId = null;
           }
           _spofflineVideoFullscreen = false;
         });
       },
-    );
-    final viewSwitch = IconButton(
-      tooltip: _spofflineListView
-          ? _text('Grid view', 'Izgara görünümü')
-          : _text('List view', 'Liste görünümü'),
-      onPressed: () => setState(() => _spofflineListView = !_spofflineListView),
-      icon: Icon(_spofflineListView ? Icons.grid_view : Icons.view_list),
-    );
-    final addButton = IconButton.filledTonal(
-      tooltip: _text('Add media', 'Medya ekle'),
-      onPressed: _libraryBusy ? null : _addFiles,
-      icon: _libraryBusy
-          ? const SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : const Icon(Icons.add),
-    );
-
-    return Container(
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: colors.outlineVariant)),
-      ),
-      padding: EdgeInsets.fromLTRB(compact ? 14 : 22, 12, compact ? 14 : 22, 12),
-      child: compact
-          ? Column(
-              children: [
-                Row(
-                  children: [
-                    addButton,
-                    const SizedBox(width: 8),
-                    Expanded(child: searchField),
-                    viewSwitch,
-                  ],
-                ),
-                const SizedBox(height: 10),
-                SizedBox(width: double.infinity, child: modeSwitch),
-              ],
-            )
-          : Row(
-              children: [
-                addButton,
-                if (Platform.isWindows) ...[
-                  const SizedBox(width: 4),
-                  IconButton(
-                    tooltip: _text('Scan a folder', 'Klasör tara'),
-                    onPressed: _libraryBusy ? null : _scanFolder,
-                    icon: const Icon(Icons.folder_open_outlined),
-                  ),
-                ],
-                const SizedBox(width: 12),
-                Expanded(child: searchField),
-                const SizedBox(width: 12),
-                viewSwitch,
-                const SizedBox(width: 6),
-                modeSwitch,
-              ],
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(2, 8, 18, 9),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: selected ? colors.primary : Colors.transparent,
+              width: 2,
             ),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: selected ? colors.onSurface : colors.onSurfaceVariant,
+            fontWeight: selected ? FontWeight.w600 : null,
+          ),
+        ),
+      ),
     );
   }
 
@@ -1715,21 +1904,19 @@ class _LibraryScreenState extends State<LibraryScreen>
     required bool compact,
   }) {
     final query = _spofflineSearch.toLowerCase();
-    final playlists = widget.library.playlists.where((playlist) {
-      return playlist.kind == _desktopMediaKind &&
-          (query.isEmpty || playlist.name.toLowerCase().contains(query));
-    }).toList();
     final tracks = widget.library.tracks.where((track) {
       return track.kind == _desktopMediaKind &&
           (query.isEmpty || track.title.toLowerCase().contains(query));
     }).toList();
-    final noResults =
-        _spofflineSearch.isNotEmpty && playlists.isEmpty && tracks.isEmpty;
+    final showVideoStage =
+        _desktopMediaKind == MediaKind.video && !_spofflineVideoFullscreen;
+    final hasNoResults = tracks.isEmpty;
     return Column(
       key: key,
       children: [
+        if (showVideoStage) _buildSpofflineVideoStage(compact: compact),
         Expanded(
-          child: noResults
+          child: hasNoResults
               ? _buildSpofflineEmptyState(
                   icon: _spofflineSearch.isNotEmpty
                       ? Icons.search_off
@@ -1737,109 +1924,29 @@ class _LibraryScreenState extends State<LibraryScreen>
                       ? Icons.library_music_outlined
                       : Icons.video_library_outlined,
                   title: _spofflineSearch.isNotEmpty
-                      ? _text('No matching items', 'Eşleşen öğe yok')
-                      : _text(
-                          'Your library is empty',
-                          'Kitaplığınız boş',
-                        ),
+                      ? _text('No matching tracks', 'Eşleşen parça yok')
+                      : _text('Library is empty', 'Kitaplık boş'),
                   message: _spofflineSearch.isNotEmpty
-                      ? _text(
-                          'Try another search or add local media.',
-                          'Başka bir arama deneyin veya yerel medya ekleyin.',
-                        )
+                      ? _text('Try another search.', 'Başka bir arama deneyin.')
                       : _text(
-                          'Add local MP3 audio or MP4 video to get started.',
-                          'Başlamak için yerel MP3 ses veya MP4 video ekleyin.',
+                          'Add music or video from your device.',
+                          'Cihazınızdan müzik veya video ekleyin.',
                         ),
                   action: _spofflineSearch.isEmpty
-                      ? FilledButton.icon(
+                      ? FilledButton(
                           onPressed: _libraryBusy ? null : _addFiles,
-                          icon: const Icon(Icons.add),
-                          label: Text(_text('Add media', 'Medya ekle')),
+                          child: Text(_text('Add', 'Ekle')),
                         )
                       : null,
                 )
-              : SingleChildScrollView(
-                  padding: EdgeInsets.all(compact ? 16 : 24),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (_desktopMediaKind == MediaKind.video &&
-                          !_spofflineVideoFullscreen) ...[
-                        _buildSpofflineVideoStage(compact: compact),
-                        const SizedBox(height: 24),
-                      ],
-                      _buildSpofflineSectionHeading(
-                        _text('Playlists', 'Çalma listeleri'),
-                        trailing: TextButton.icon(
-                          onPressed: () =>
-                              _showSpofflinePage(_SpofflinePage.playlists),
-                          icon: const Icon(Icons.arrow_forward, size: 17),
-                          label: Text(_text('See all', 'Tümünü gör')),
-                        ),
-                      ),
-                      if (playlists.isEmpty)
-                        _buildSpofflineInlineEmpty(
-                          _text(
-                            'No playlists yet. Create one to organize your media.',
-                            'Henüz çalma listesi yok. Medyalarınızı düzenlemek için oluşturun.',
-                          ),
-                        )
-                      else if (_spofflineListView)
-                        ...playlists.map(
-                          (playlist) =>
-                              _buildSpofflinePlaylistListItem(playlist),
-                        )
-                      else
-                        _buildSpofflineCardGrid(
-                          children: playlists
-                              .map(_buildSpofflinePlaylistCard)
-                              .toList(),
-                          compact: compact,
-                        ),
-                      const SizedBox(height: 24),
-                      _buildSpofflineSectionHeading(
-                        _desktopMediaKind == MediaKind.audio
-                            ? _text('Your music', 'Müziğiniz')
-                            : _text('Your videos', 'Videolarınız'),
-                        trailing: Text(
-                          '${tracks.length} ${_text('items', 'öğe')}',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ),
-                      if (tracks.isEmpty)
-                        _buildSpofflineEmptyState(
-                          icon: _desktopMediaKind == MediaKind.audio
-                              ? Icons.library_music_outlined
-                              : Icons.video_library_outlined,
-                          title: _desktopMediaKind == MediaKind.audio
-                              ? _text('Your library is empty', 'Kitaplığınız boş')
-                              : _text('No videos yet', 'Henüz video yok'),
-                          message: _text(
-                            'Add local MP3 audio or MP4 video to get started.',
-                            'Başlamak için yerel MP3 ses veya MP4 video ekleyin.',
-                          ),
-                          action: FilledButton.icon(
-                            onPressed: _libraryBusy ? null : _addFiles,
-                            icon: const Icon(Icons.add),
-                            label: Text(_text('Add media', 'Medya ekle')),
-                          ),
-                        )
-                      else if (_spofflineListView)
-                        ...tracks.map(_buildTrackTile)
-                      else
-                        _buildSpofflineCardGrid(
-                          children: tracks
-                              .map(
-                                (track) => _buildSpofflineMediaCard(
-                                  track,
-                                  compact: compact,
-                                ),
-                              )
-                              .toList(),
-                          compact: compact,
-                        ),
-                    ],
+              : ListView.builder(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: compact ? 14 : 24,
+                  ),
+                  itemCount: tracks.length,
+                  itemBuilder: (context, index) => _buildTrackTile(
+                    tracks[index],
+                    key: ValueKey(tracks[index].path),
                   ),
                 ),
         ),
@@ -2088,54 +2195,51 @@ class _LibraryScreenState extends State<LibraryScreen>
     final stageHeight = compact ? 210.0 : 340.0;
     return SizedBox(
       height: stageHeight,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            ColoredBox(
-              color: Colors.black,
-              child: selectedVideo && !_spofflineVideoFullscreen
-                  ? Video(controller: _videoController)
-                  : Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.video_library_outlined,
-                            size: 44,
-                            color: Colors.white54,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            videoTracks.isEmpty
-                                ? _text(
-                                    'Add MP4 videos to your library.',
-                                    'Kitaplığınıza MP4 video ekleyin.',
-                                  )
-                                : _text(
-                                    'Select a video below to play.',
-                                    'Oynatmak için aşağıdan video seçin.',
-                                  ),
-                            style: const TextStyle(color: Colors.white70),
-                          ),
-                        ],
-                      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ColoredBox(
+            color: Colors.black,
+            child: selectedVideo && !_spofflineVideoFullscreen
+                ? Video(controller: _videoController)
+                : Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.video_library_outlined,
+                          size: 44,
+                          color: Colors.white54,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          videoTracks.isEmpty
+                              ? _text(
+                                  'Add MP4 videos to your library.',
+                                  'Kitaplığınıza MP4 video ekleyin.',
+                                )
+                              : _text(
+                                  'Select a video below to play.',
+                                  'Oynatmak için aşağıdan video seçin.',
+                                ),
+                          style: const TextStyle(color: Colors.white70),
+                        ),
+                      ],
                     ),
-            ),
-            if (selectedVideo)
-              Positioned(
-                top: 8,
-                right: 8,
-                child: IconButton.filledTonal(
-                  tooltip: _text('Fullscreen', 'Tam ekran'),
-                  onPressed: () =>
-                      setState(() => _spofflineVideoFullscreen = true),
-                  icon: const Icon(Icons.fullscreen),
-                ),
+                  ),
+          ),
+          if (selectedVideo)
+            Positioned(
+              top: 8,
+              right: 8,
+              child: IconButton.filledTonal(
+                tooltip: _text('Fullscreen', 'Tam ekran'),
+                onPressed: () =>
+                    setState(() => _spofflineVideoFullscreen = true),
+                icon: const Icon(Icons.fullscreen),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }
@@ -2170,67 +2274,33 @@ class _LibraryScreenState extends State<LibraryScreen>
     final playlists = widget.library.playlists
         .where((playlist) => playlist.name.toLowerCase().contains(query))
         .toList();
-    return SingleChildScrollView(
+    if (playlists.isEmpty) {
+      return _buildSpofflineEmptyState(
+        icon: Icons.queue_music_outlined,
+        title: query.isEmpty
+            ? _text('No playlists yet', 'Henüz çalma listesi yok')
+            : _text('No playlists match your search', 'Eşleşen liste yok'),
+        message: query.isEmpty
+            ? _text(
+                'Create a playlist to organize your media.',
+                'Medyalarınızı düzenlemek için playlist oluşturun.',
+              )
+            : _text('Try another name.', 'Başka bir ad deneyin.'),
+        action: query.isEmpty
+            ? FilledButton(
+                onPressed: () => unawaited(_createPlaylist()),
+                child: Text(_text('New playlist', 'Yeni playlist')),
+              )
+            : null,
+      );
+    }
+    return ListView.builder(
       key: key,
-      padding: EdgeInsets.all(compact ? 16 : 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildSpofflineSectionHeading(
-            _text('Playlists', 'Çalma listeleri'),
-            trailing: FilledButton.icon(
-              onPressed: () => unawaited(
-                _createPlaylist(
-                  openInEditor: true,
-                  fromPlaylistManager: true,
-                ),
-              ),
-              icon: const Icon(Icons.add, size: 18),
-              label: Text(_text('New playlist', 'Yeni çalma listesi')),
-            ),
-          ),
-          if (playlists.isEmpty)
-            _buildSpofflineEmptyState(
-              icon: Icons.queue_music_outlined,
-              title: query.isEmpty
-                  ? _text('No playlists yet', 'Henüz çalma listesi yok')
-                  : _text(
-                      'No playlists match your search',
-                      'Aramanızla eşleşen liste yok',
-                    ),
-              message: query.isEmpty
-                  ? _text(
-                      'Create a playlist to organize your music and videos.',
-                      'Müzik ve videolarınızı düzenlemek için çalma listesi oluşturun.',
-                    )
-                  : _text(
-                      'Try a different name.',
-                      'Başka bir ad deneyin.',
-                    ),
-              action: query.isEmpty
-                  ? FilledButton.icon(
-                      onPressed: () => unawaited(
-                        _createPlaylist(
-                          openInEditor: true,
-                          fromPlaylistManager: true,
-                        ),
-                      ),
-                      icon: const Icon(Icons.add),
-                      label: Text(_text('New playlist', 'Yeni çalma listesi')),
-                    )
-                  : null,
-            )
-          else
-            _buildSpofflineCardGrid(
-              compact: compact,
-              children: playlists
-                  .map((playlist) => _buildSpofflinePlaylistManagerCard(
-                        playlist,
-                        compact: compact,
-                      ))
-                  .toList(),
-            ),
-        ],
+      padding: EdgeInsets.symmetric(horizontal: compact ? 14 : 24),
+      itemCount: playlists.length,
+      itemBuilder: (context, index) => _buildSpofflinePlaylistManagerCard(
+        playlists[index],
+        compact: compact,
       ),
     );
   }
@@ -2240,34 +2310,35 @@ class _LibraryScreenState extends State<LibraryScreen>
     required bool compact,
   }) {
     final colors = Theme.of(context).colorScheme;
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
+    return Column(
+      children: [
+        InkWell(
+          onTap: () => _openSpofflinePlaylist(
+            playlist,
+            fromPlaylistManager: true,
+          ),
+          child: SizedBox(
+            height: compact ? 64 : 72,
+            child: Row(
               children: [
-                _buildPlaylistArtwork(playlist, compact ? 42 : 48),
-                const SizedBox(width: 10),
+                _buildPlaylistArtwork(playlist, 40),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         playlist.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           fontWeight: FontWeight.w600,
                         ),
                       ),
+                      const SizedBox(height: 3),
                       Text(
-                        '${playlist.trackPaths.length} ${_text('items', 'öğe')} · '
-                        '${playlist.kind == MediaKind.audio ? _text('Music', 'Müzik') : _text('Videos', 'Videolar')}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        '${playlist.trackPaths.length} ${_text('items', 'öğe')}',
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,
                         ),
@@ -2275,42 +2346,18 @@ class _LibraryScreenState extends State<LibraryScreen>
                     ],
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: () => _openSpofflinePlaylist(
-                    playlist,
-                    fromPlaylistManager: true,
-                  ),
-                  icon: const Icon(Icons.open_in_new, size: 16),
-                  label: Text(_text('Open', 'Aç')),
-                ),
-                IconButton(
-                  tooltip: _text('Rename', 'Yeniden adlandır'),
-                  onPressed: () => unawaited(_renamePlaylist(playlist)),
-                  icon: const Icon(Icons.edit_outlined),
-                ),
-                IconButton(
-                  tooltip: _text('Change image', 'Görseli değiştir'),
-                  onPressed: () => unawaited(_choosePlaylistIcon(playlist)),
-                  icon: const Icon(Icons.image_outlined),
-                ),
-                IconButton(
-                  tooltip: _text('Delete', 'Sil'),
-                  onPressed: () => unawaited(_deletePlaylist(playlist)),
-                  color: colors.error,
-                  icon: const Icon(Icons.delete_outline),
+                PopupMenuButton<_PlaylistMenuAction>(
+                  tooltip: _text('Playlist options', 'Playlist seçenekleri'),
+                  onSelected: (action) =>
+                      _handleSpofflinePlaylistAction(action, playlist),
+                  itemBuilder: _buildPlaylistMenuItems,
                 ),
               ],
             ),
-          ],
+          ),
         ),
-      ),
+        Divider(height: 1, color: colors.outlineVariant),
+      ],
     );
   }
 
@@ -2330,19 +2377,29 @@ class _LibraryScreenState extends State<LibraryScreen>
     }
 
     final query = _spofflineSearch.toLowerCase();
+    final playlistPaths = playlist.trackPaths.toSet();
     final tracks = widget.library.tracks
         .where(
           (track) =>
-              playlist.trackPaths.contains(track.path) &&
+              playlistPaths.contains(track.path) &&
               (query.isEmpty || track.title.toLowerCase().contains(query)),
         )
         .toList();
     final isVideoPlaylist = playlist.kind == MediaKind.video;
+    final selectedVideoIsInPlaylist = tracks.any(
+      (track) =>
+          track.kind == MediaKind.video && track.path == _selectedTrack?.path,
+    );
     return Column(
       key: key,
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(compact ? 16 : 24, 14, compact ? 16 : 24, 12),
+          padding: EdgeInsets.fromLTRB(
+            compact ? 16 : 24,
+            14,
+            compact ? 16 : 24,
+            12,
+          ),
           child: Row(
             children: [
               IconButton(
@@ -2396,11 +2453,15 @@ class _LibraryScreenState extends State<LibraryScreen>
             ],
           ),
         ),
+        if (selectedVideoIsInPlaylist)
+          _buildSpofflineVideoStage(compact: compact),
         Expanded(
           child: tracks.isEmpty
               ? _buildSpofflineEmptyState(
                   icon: isVideoPlaylist
                       ? Icons.video_library_outlined
+                      : playlist.kind == MediaKind.mixed
+                      ? Icons.folder_outlined
                       : Icons.queue_music_outlined,
                   title: query.isNotEmpty
                       ? _text('No matching items', 'Eşleşen öğe yok')
@@ -2423,14 +2484,18 @@ class _LibraryScreenState extends State<LibraryScreen>
                         )
                       : null,
                 )
-              : ListView(
+              : ListView.builder(
                   padding: EdgeInsets.fromLTRB(
                     compact ? 12 : 24,
                     0,
                     compact ? 12 : 24,
                     16,
                   ),
-                  children: tracks.map(_buildTrackTile).toList(),
+                  itemCount: tracks.length,
+                  itemBuilder: (context, index) => _buildTrackTile(
+                    tracks[index],
+                    key: ValueKey(tracks[index].path),
+                  ),
                 ),
         ),
       ],
@@ -2441,7 +2506,8 @@ class _LibraryScreenState extends State<LibraryScreen>
     final availableTracks = widget.library.tracks
         .where(
           (track) =>
-              track.kind == playlist.kind &&
+              (playlist.kind == MediaKind.mixed ||
+                  track.kind == playlist.kind) &&
               !playlist.trackPaths.contains(track.path),
         )
         .toList();
@@ -2505,27 +2571,9 @@ class _LibraryScreenState extends State<LibraryScreen>
     required bool compact,
   }) {
     final settings = widget.settings;
-    final layoutSegments = [
-      ButtonSegment(
-        value: AppLayout.classic,
-        icon: const Icon(Icons.view_sidebar_outlined),
-        label: Text(_text('Classic', 'Klasik')),
-      ),
-      if (Platform.isWindows)
-        ButtonSegment(
-          value: AppLayout.unified,
-          icon: const Icon(Icons.dashboard_outlined),
-          label: Text(_text('Unified', 'Birleşik')),
-        ),
-      const ButtonSegment(
-        value: AppLayout.spoffline,
-        icon: Icon(Icons.graphic_eq_rounded),
-        label: Text('spoffline'),
-      ),
-    ];
     return SingleChildScrollView(
       key: key,
-      padding: EdgeInsets.all(compact ? 16 : 24),
+      padding: EdgeInsets.all(compact ? 16 : 28),
       child: Align(
         alignment: Alignment.topLeft,
         child: ConstrainedBox(
@@ -2536,229 +2584,171 @@ class _LibraryScreenState extends State<LibraryScreen>
               Text(
                 _text('Settings', 'Ayarlar'),
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-              const SizedBox(height: 18),
-              _buildSpofflineSettingsCard(
-                title: _text('Layout', 'Düzen'),
-                children: [
-                  Text(
-                    _text(
-                      'Choose how your library is organized.',
-                      'Kitaplığınızın düzenini seçin.',
-                    ),
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 12),
-                  SegmentedButton<AppLayout>(
-                    showSelectedIcon: false,
-                    segments: layoutSegments,
-                    selected: {settings.layout},
-                    onSelectionChanged: (selection) => unawaited(
-                      _saveSpofflineSettings(
-                        settings.copyWith(layout: selection.first),
-                      ),
-                    ),
-                  ),
-                  if (Platform.isWindows)
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        _text('Tint app logo', 'Uygulama logosunu boya'),
-                      ),
-                      value: settings.tintLogoWithTheme,
-                      onChanged: (value) => unawaited(
-                        _saveSpofflineSettings(
-                          settings.copyWith(tintLogoWithTheme: value),
-                        ),
-                      ),
-                    ),
-                ],
+              const SizedBox(height: 22),
+              Text(
+                _text('Appearance', 'Görünüm'),
+                style: Theme.of(context).textTheme.titleSmall,
               ),
-              const SizedBox(height: 14),
-              _buildSpofflineSettingsCard(
-                title: _text('Preferences', 'Tercihler'),
-                children: [
-                  Text(
-                    _text('Language', 'Dil'),
-                    style: Theme.of(context).textTheme.titleSmall,
+              const SizedBox(height: 8),
+              SegmentedButton<AppAppearance>(
+                showSelectedIcon: false,
+                segments: [
+                  ButtonSegment(
+                    value: AppAppearance.dark,
+                    label: Text(_text('Dark', 'Koyu')),
                   ),
-                  const SizedBox(height: 8),
-                  SegmentedButton<bool>(
-                    segments: const [
-                      ButtonSegment(value: false, label: Text('English')),
-                      ButtonSegment(value: true, label: Text('Türkçe')),
-                    ],
-                    selected: {settings.isTurkish},
-                    onSelectionChanged: (selection) => unawaited(
-                      _saveSpofflineSettings(
-                        settings.copyWith(isTurkish: selection.first),
-                      ),
-                    ),
+                  ButtonSegment(
+                    value: AppAppearance.light,
+                    label: Text(_text('Light', 'Açık')),
                   ),
-                  const SizedBox(height: 18),
-                  Text(
-                    _text('Appearance', 'Görünüm'),
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                  const SizedBox(height: 8),
-                  SegmentedButton<bool>(
-                    segments: [
-                      ButtonSegment(
-                        value: false,
-                        label: Text(_text('Light', 'Açık')),
-                        icon: const Icon(Icons.light_mode_outlined),
-                      ),
-                      ButtonSegment(
-                        value: true,
-                        label: Text(_text('Dark', 'Koyu')),
-                        icon: const Icon(Icons.dark_mode_outlined),
-                      ),
-                    ],
-                    selected: {settings.isDark},
-                    onSelectionChanged: (selection) => unawaited(
-                      _saveSpofflineSettings(
-                        settings.copyWith(
-                          themeMode: selection.first
-                              ? ThemeMode.dark
-                              : ThemeMode.light,
-                        ),
-                      ),
-                    ),
+                  ButtonSegment(
+                    value: AppAppearance.custom,
+                    label: Text(_text('Custom', 'Özel')),
                   ),
                 ],
+                selected: {settings.appearance},
+                onSelectionChanged: (selection) => unawaited(
+                  _saveSpofflineSettings(
+                    settings.withAppearance(selection.first),
+                  ),
+                ),
               ),
-              const SizedBox(height: 14),
-              _buildSpofflineSettingsCard(
-                title: _text('Three-color theme', 'Üç renkli tema'),
-                children: [
-                  Text(
-                    _text(
-                      'Customize the primary, accent, and background colors.',
-                      'Ana, vurgu ve arka plan renklerini özelleştirin.',
-                    ),
-                    style: Theme.of(context).textTheme.bodySmall,
+              if (settings.appearance == AppAppearance.custom) ...[
+                const SizedBox(height: 20),
+                Text(
+                  _text('Custom colors', 'Özel renkler'),
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _text(
+                    'Changing a color switches the appearance to Custom.',
+                    'Bir rengi değiştirmek görünümü Özel yapar.',
                   ),
-                  const SizedBox(height: 8),
-                  _buildColorOption(
-                    label: _text('Primary', 'Ana renk'),
-                    color: settings.primaryColor,
-                    onTap: () async {
-                      final color = await _pickThemeColor(
-                        settings.primaryColor,
-                        _text('Primary color', 'Ana renk'),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                _buildColorOption(
+                  label: _text('Primary', 'Ana renk'),
+                  color: settings.primaryColor,
+                  onTap: () async {
+                    final color = await _pickThemeColor(
+                      settings.primaryColor,
+                      _text('Primary color', 'Ana renk'),
+                    );
+                    if (color != null && mounted) {
+                      await _saveSpofflineSettings(
+                        settings.copyWith(primaryColor: color),
                       );
-                      if (color != null && mounted) {
-                        await _saveSpofflineSettings(
-                          settings.copyWith(primaryColor: color),
-                        );
-                      }
-                    },
-                  ),
-                  _buildColorOption(
-                    label: _text('Accent', 'Vurgu'),
-                    color: settings.accentColor,
-                    onTap: () async {
-                      final color = await _pickThemeColor(
-                        settings.accentColor,
-                        _text('Accent color', 'Vurgu rengi'),
+                    }
+                  },
+                ),
+                _buildColorOption(
+                  label: _text('Accent', 'Vurgu'),
+                  color: settings.accentColor,
+                  onTap: () async {
+                    final color = await _pickThemeColor(
+                      settings.accentColor,
+                      _text('Accent color', 'Vurgu rengi'),
+                    );
+                    if (color != null && mounted) {
+                      await _saveSpofflineSettings(
+                        settings.copyWith(accentColor: color),
                       );
-                      if (color != null && mounted) {
-                        await _saveSpofflineSettings(
-                          settings.copyWith(accentColor: color),
-                        );
-                      }
-                    },
-                  ),
-                  _buildColorOption(
-                    label: _text('Background', 'Arka plan'),
-                    color: settings.backgroundColor,
-                    onTap: () async {
-                      final color = await _pickThemeColor(
-                        settings.backgroundColor,
-                        _text('Background color', 'Arka plan'),
+                    }
+                  },
+                ),
+                _buildColorOption(
+                  label: _text('Background', 'Arka plan'),
+                  color: settings.backgroundColor,
+                  onTap: () async {
+                    final color = await _pickThemeColor(
+                      settings.backgroundColor,
+                      _text('Background color', 'Arka plan'),
+                    );
+                    if (color != null && mounted) {
+                      await _saveSpofflineSettings(
+                        settings.copyWith(backgroundColor: color),
                       );
-                      if (color != null && mounted) {
-                        await _saveSpofflineSettings(
-                          settings.copyWith(backgroundColor: color),
-                        );
-                      }
-                    },
+                    }
+                  },
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: _manageThemePresets,
+                    icon: const Icon(Icons.palette_outlined, size: 18),
+                    label: Text(_text('Color presets', 'Renk presetleri')),
                   ),
+                ),
+              ],
+              const SizedBox(height: 20),
+              Divider(color: Theme.of(context).colorScheme.outlineVariant),
+              const SizedBox(height: 12),
+              Text(
+                _text('Language', 'Dil'),
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              const SizedBox(height: 8),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: false, label: Text('English')),
+                  ButtonSegment(value: true, label: Text('Türkçe')),
                 ],
-              ),
-              const SizedBox(height: 14),
-              _buildSpofflineSettingsCard(
-                title: _text('Updates', 'Güncellemeler'),
-                children: [
-                  Text(
-                    _text(
-                      'Check for a newer version of spoffline.',
-                      'spoffline için yeni sürüm olup olmadığını denetleyin.',
-                    ),
-                    style: Theme.of(context).textTheme.bodySmall,
+                selected: {settings.isTurkish},
+                onSelectionChanged: (selection) => unawaited(
+                  _saveSpofflineSettings(
+                    settings.copyWith(isTurkish: selection.first),
                   ),
-                  const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    onPressed: _checkingForUpdates
-                        ? null
-                        : () => unawaited(_checkForUpdates(manual: true)),
-                    icon: _checkingForUpdates
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+              const SizedBox(height: 20),
+              Divider(color: Theme.of(context).colorScheme.outlineVariant),
+              const SizedBox(height: 12),
+              Text(
+                _text('Updates', 'Güncellemeler'),
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                _text(
+                  'Check for a newer version of spoffline.',
+                  'spoffline için yeni sürüm olup olmadığını denetleyin.',
+                ),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: _checkingForUpdates
+                      ? null
+                      : () => unawaited(_checkForUpdates(manual: true)),
+                  icon: _checkingForUpdates
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.system_update_alt),
+                  label: Text(
+                    _checkingForUpdates
+                        ? _text(
+                            'Checking for updates',
+                            'Güncellemeler denetleniyor',
                           )
-                        : const Icon(Icons.system_update_alt),
-                    label: Text(
-                      _checkingForUpdates
-                          ? _text(
-                              'Checking for updates',
-                              'Güncellemeler denetleniyor',
-                            )
-                          : _text(
-                              'Check for updates',
-                              'Güncellemeleri denetle',
-                            ),
-                    ),
+                        : _text(
+                            'Check for updates',
+                            'Güncellemeleri denetle',
+                          ),
                   ),
-                ],
+                ),
               ),
               const SizedBox(height: 24),
             ],
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSpofflineSettingsCard({
-    required String title,
-    required List<Widget> children,
-  }) {
-    final colors = Theme.of(context).colorScheme;
-    return Card(
-      margin: EdgeInsets.zero,
-      color: colors.surfaceContainerLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              title,
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 12),
-            ...children,
-          ],
         ),
       ),
     );
@@ -2779,6 +2769,158 @@ class _LibraryScreenState extends State<LibraryScreen>
       }
     }
   }
+
+  Future<void> _manageThemePresets() async {
+    List<ThemePreset> presets;
+    try {
+      presets = await ThemePresetStore.load();
+    } catch (error) {
+      _showMessage(
+        _text(
+          'Could not load color presets: $error',
+          'Renk presetleri yüklenemedi: $error',
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(_text('Color presets', 'Renk presetleri')),
+          content: SizedBox(
+            width: 400,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      final name = await _promptForName(
+                        title: _text(
+                          'Save color preset',
+                          'Renk presetini kaydet',
+                        ),
+                        label: _text('Preset name', 'Preset adı'),
+                      );
+                      if (name == null || !dialogContext.mounted) return;
+                      try {
+                        await ThemePresetStore.save(
+                          ThemePreset(
+                            name: name,
+                            primaryColor: widget.settings.primaryColor,
+                            accentColor: widget.settings.accentColor,
+                            backgroundColor: widget.settings.backgroundColor,
+                          ),
+                        );
+                        final updated = await ThemePresetStore.load();
+                        if (dialogContext.mounted) {
+                          setDialogState(() => presets = updated);
+                        }
+                      } catch (error) {
+                        if (mounted) {
+                          _showMessage(
+                            _text(
+                              'Could not save preset: $error',
+                              'Preset kaydedilemedi: $error',
+                            ),
+                          );
+                        }
+                      }
+                    },
+                    icon: const Icon(Icons.add, size: 18),
+                    label: Text(
+                      _text('Save current colors', 'Mevcut renkleri kaydet'),
+                    ),
+                  ),
+                ),
+                if (presets.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 18),
+                    child: Text(
+                      _text('No saved presets.', 'Kaydedilmiş preset yok.'),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  )
+                else
+                  SizedBox(
+                    height: math.min(presets.length * 52.0, 260),
+                    child: ListView.builder(
+                      itemCount: presets.length,
+                      itemBuilder: (context, index) {
+                        final preset = presets[index];
+                        return ListTile(
+                          dense: true,
+                          title: Text(preset.name),
+                          leading: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _presetColorSwatch(preset.primaryColor),
+                              _presetColorSwatch(preset.accentColor),
+                              _presetColorSwatch(preset.backgroundColor),
+                            ],
+                          ),
+                          onTap: () async {
+                            await _saveSpofflineSettings(
+                              widget.settings.withCustomColors(
+                                primaryColor: preset.primaryColor,
+                                accentColor: preset.accentColor,
+                                backgroundColor: preset.backgroundColor,
+                              ),
+                            );
+                            if (dialogContext.mounted) {
+                              Navigator.pop(dialogContext);
+                            }
+                          },
+                          trailing: IconButton(
+                            tooltip: _text('Delete preset', 'Preset sil'),
+                            onPressed: () async {
+                              try {
+                                await ThemePresetStore.delete(preset.name);
+                                final updated = await ThemePresetStore.load();
+                                if (dialogContext.mounted) {
+                                  setDialogState(() => presets = updated);
+                                }
+                              } catch (error) {
+                                if (mounted) {
+                                  _showMessage(
+                                    _text(
+                                      'Could not delete preset: $error',
+                                      'Preset silinemedi: $error',
+                                    ),
+                                  );
+                                }
+                              }
+                            },
+                            icon: const Icon(Icons.delete_outline),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(_text('Close', 'Kapat')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _presetColorSwatch(Color color) => Container(
+    width: 12,
+    height: 24,
+    margin: const EdgeInsets.only(right: 3),
+    color: color,
+  );
 
   Widget _buildSpofflineEmptyState({
     required IconData icon,
@@ -2835,7 +2977,7 @@ class _LibraryScreenState extends State<LibraryScreen>
           _buildSpofflineBottomNavItem(
             _SpofflinePage.home,
             Icons.home_outlined,
-            _text('Home', 'Ana sayfa'),
+            _text('Library', 'Kitaplık'),
           ),
           _buildSpofflineBottomNavItem(
             _SpofflinePage.playlists,
@@ -2863,7 +3005,6 @@ class _LibraryScreenState extends State<LibraryScreen>
     final colors = Theme.of(context).colorScheme;
     return InkWell(
       onTap: () => _showSpofflinePage(page),
-      borderRadius: BorderRadius.circular(10),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
         child: Column(
@@ -2886,134 +3027,11 @@ class _LibraryScreenState extends State<LibraryScreen>
     );
   }
 
-  Widget _buildSpofflinePlayerPanel() {
-    final colors = Theme.of(context).colorScheme;
-    final track = _selectedTrack;
-    final expanded = _spofflinePlayerPanelExpanded;
-    final panelWidth = expanded ? 260.0 : 48.0;
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 320),
-      curve: Curves.easeOutCubic,
-      width: panelWidth,
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        border: Border(left: BorderSide(color: colors.outlineVariant)),
-      ),
-      child: InkWell(
-        onTap: expanded
-            ? null
-            : () => setState(() => _spofflinePlayerPanelExpanded = true),
-        child: Column(
-          children: [
-            SizedBox(
-              height: 56,
-              child: Row(
-                children: [
-                  if (expanded)
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.only(left: 18),
-                        child: Text(
-                          _text('Now Playing', 'Şimdi çalıyor'),
-                          style: Theme.of(context).textTheme.titleSmall
-                              ?.copyWith(fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                    ),
-                  IconButton(
-                    tooltip: expanded
-                        ? _text('Collapse player panel', 'Oynatıcı panelini daralt')
-                        : _text('Expand player panel', 'Oynatıcı panelini genişlet'),
-                    onPressed: () => setState(
-                      () => _spofflinePlayerPanelExpanded = !expanded,
-                    ),
-                    icon: Icon(
-                      expanded
-                          ? Icons.keyboard_double_arrow_right
-                          : Icons.keyboard_double_arrow_left,
-                      size: 20,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (expanded) ...[
-              const SizedBox(height: 8),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: AspectRatio(
-                  aspectRatio: 1,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: ColoredBox(
-                      color: colors.surfaceContainerHighest,
-                      child: Icon(
-                        track?.kind == MediaKind.video
-                            ? Icons.movie_outlined
-                            : Icons.graphic_eq_rounded,
-                        size: 68,
-                        color: colors.primary,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      track?.title ?? _text('Not playing', 'Oynatılmıyor'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      track?.extension ?? _text('Local library', 'Yerel kitaplık'),
-                      maxLines: 1,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const Spacer(),
-              StreamBuilder<bool>(
-                stream: _player.stream.playing,
-                initialData: false,
-                builder: (context, snapshot) => Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: _SpofflineVisualizer(isPlaying: snapshot.data ?? false),
-                ),
-              ),
-            ] else ...[
-              const Spacer(),
-              StreamBuilder<bool>(
-                stream: _player.stream.playing,
-                initialData: false,
-                builder: (context, snapshot) => _SpofflineVisualizer(
-                  isPlaying: snapshot.data ?? false,
-                  vertical: true,
-                ),
-              ),
-              const Spacer(),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildSpofflinePlayerBar({required bool compact}) {
     final colors = Theme.of(context).colorScheme;
     final track = _selectedTrack;
     final isVideo = track?.kind == MediaKind.video;
-    final height = compact ? 62.0 : 68.0;
+    final height = compact ? 76.0 : 78.0;
     return Container(
       height: height,
       decoration: BoxDecoration(
@@ -3027,19 +3045,18 @@ class _LibraryScreenState extends State<LibraryScreen>
             width: compact ? 142 : 230,
             child: Row(
               children: [
-                Container(
+                SizedBox(
                   width: compact ? 36 : 42,
                   height: compact ? 36 : 42,
-                  decoration: BoxDecoration(
+                  child: ColoredBox(
                     color: colors.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(7),
-                  ),
-                  child: Icon(
-                    isVideo
-                        ? Icons.movie_outlined
-                        : Icons.graphic_eq_rounded,
-                    color: colors.primary,
-                    size: compact ? 20 : 23,
+                    child: Icon(
+                      isVideo
+                          ? Icons.movie_outlined
+                          : Icons.graphic_eq_rounded,
+                      color: colors.primary,
+                      size: compact ? 20 : 23,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 9),
@@ -3108,14 +3125,10 @@ class _LibraryScreenState extends State<LibraryScreen>
                                       : () => _player.playOrPause(),
                                   color: colors.primary,
                                   iconSize: 28,
-                                  icon: AnimatedRotation(
-                                    turns: playing ? 0.5 : 0,
-                                    duration: const Duration(milliseconds: 180),
-                                    child: Icon(
-                                      playing
-                                          ? Icons.pause_rounded
-                                          : Icons.play_arrow_rounded,
-                                    ),
+                                  icon: Icon(
+                                    playing
+                                        ? Icons.pause_rounded
+                                        : Icons.play_arrow_rounded,
                                   ),
                                 );
                               },
@@ -3179,7 +3192,6 @@ class _LibraryScreenState extends State<LibraryScreen>
                         value: (snapshot.data ?? 100).clamp(0, 100).toDouble(),
                         max: 100,
                         onChanged: (value) {
-                          _spofflineVolumeTimer?.cancel();
                           _player.setVolume(value);
                           if (value > 0) _spofflineLastVolume = value;
                         },
@@ -3265,24 +3277,7 @@ class _LibraryScreenState extends State<LibraryScreen>
     final currentVolume = _player.state.volume;
     final targetVolume = currentVolume <= 0 ? _spofflineLastVolume : 0.0;
     if (currentVolume > 0) _spofflineLastVolume = currentVolume;
-    _spofflineVolumeTimer?.cancel();
-    final startedAt = DateTime.now();
-    _spofflineVolumeTimer = Timer.periodic(
-      const Duration(milliseconds: 16),
-      (timer) {
-        final progress =
-            DateTime.now().difference(startedAt).inMilliseconds / 220;
-        final eased = (1 - math.pow(1 - progress.clamp(0, 1), 3)).toDouble();
-        _player.setVolume(
-          currentVolume + (targetVolume - currentVolume) * eased,
-        );
-        if (progress >= 1) {
-          _player.setVolume(targetVolume);
-          timer.cancel();
-          _spofflineVolumeTimer = null;
-        }
-      },
-    );
+    _player.setVolume(targetVolume);
   }
 
   Widget _buildDesktopWorkspace() {
@@ -4093,8 +4088,7 @@ class _LibraryScreenState extends State<LibraryScreen>
 
   @override
   Widget build(BuildContext context) {
-    if (widget.settings.layout == AppLayout.spoffline &&
-        (Platform.isWindows || Platform.isAndroid)) {
+    if (Platform.isWindows || Platform.isAndroid) {
       return _buildSpofflineWorkspace();
     }
     if (Platform.isWindows && widget.settings.layout == AppLayout.unified) {
@@ -4685,31 +4679,75 @@ class _LibraryScreenState extends State<LibraryScreen>
     );
   }
 
-  Widget _buildTrackTile(MediaTrack track) {
-    if (Platform.isWindows) return _buildDesktopTrackRow(track);
-    final available = File(track.path).existsSync();
+  Widget _buildTrackTile(MediaTrack track, {Key? key}) {
     final selected = track == _selectedTrack;
-    return ListTile(
-      selected: selected,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-      leading: Icon(
-        track.kind == MediaKind.audio ? Icons.music_note : Icons.movie_outlined,
-      ),
-      title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        available
-            ? track.extension
-            : _text('File unavailable', 'Dosya kullanılamıyor'),
-      ),
-      onTap: () => _playTrack(track),
-      trailing: PopupMenuButton<_TrackMenuAction>(
-        tooltip: _text('Item options', 'Öğe seçenekleri'),
-        onSelected: (action) => _handleTrackMenuAction(action, track),
-        itemBuilder: (context) => _trackMenuItems(
-          track,
-          Platform.isAndroid ? _desktopPlaylist(_desktopPlaylistId) : null,
+    final colors = Theme.of(context).colorScheme;
+    return Column(
+      key: key,
+      children: [
+        InkWell(
+          onTap: () => _playTrack(track),
+          child: SizedBox(
+            height: 58,
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 38,
+                  height: 38,
+                  child: ColoredBox(
+                    color: selected
+                        ? colors.primaryContainer
+                        : colors.surfaceContainerHighest,
+                    child: Icon(
+                      track.kind == MediaKind.audio
+                          ? Icons.music_note
+                          : Icons.movie_outlined,
+                      size: 19,
+                      color: selected
+                          ? colors.onPrimaryContainer
+                          : colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        track.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: selected ? FontWeight.w700 : null,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        track.extension,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                PopupMenuButton<_TrackMenuAction>(
+                  tooltip: _text('Item options', 'Öğe seçenekleri'),
+                  onSelected: (action) => _handleTrackMenuAction(action, track),
+                  itemBuilder: (context) => _trackMenuItems(
+                    track,
+                    _desktopPlaylist(_desktopPlaylistId),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
-      ),
+        Divider(height: 1, color: colors.outlineVariant),
+      ],
     );
   }
 
@@ -4722,123 +4760,6 @@ class _LibraryScreenState extends State<LibraryScreen>
 }
 
 enum _SpofflinePage { home, playlists, playlist, settings }
-
-class _SpofflineVisualizer extends StatefulWidget {
-  const _SpofflineVisualizer({
-    required this.isPlaying,
-    this.vertical = false,
-  });
-
-  final bool isPlaying;
-  final bool vertical;
-
-  @override
-  State<_SpofflineVisualizer> createState() => _SpofflineVisualizerState();
-}
-
-class _SpofflineVisualizerState extends State<_SpofflineVisualizer>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 900),
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.isPlaying) _controller.repeat();
-  }
-
-  @override
-  void didUpdateWidget(covariant _SpofflineVisualizer oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.isPlaying == oldWidget.isPlaying) return;
-    if (widget.isPlaying) {
-      _controller.repeat();
-    } else {
-      _controller.stop();
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final color = Theme.of(context).colorScheme.primary;
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
-        final bars = List<Widget>.generate(8, (index) {
-          final phase = _controller.value * math.pi * 2 + index * 0.83;
-          final level = widget.isPlaying ? math.sin(phase).abs() : 0.18;
-          if (widget.vertical) {
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 120),
-                width: 4 + 16 * level,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.55 + 0.45 * level),
-                  borderRadius: BorderRadius.circular(4),
-                  boxShadow: widget.isPlaying
-                      ? [
-                          BoxShadow(
-                            color: color.withValues(alpha: 0.35),
-                            blurRadius: 8,
-                          ),
-                        ]
-                      : null,
-                ),
-              ),
-            );
-          }
-          return Expanded(
-            child: Align(
-              alignment: Alignment.bottomCenter,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 120),
-                margin: const EdgeInsets.symmetric(horizontal: 2),
-                height: 6 + 26 * level,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.55 + 0.45 * level),
-                  borderRadius: BorderRadius.circular(4),
-                  boxShadow: widget.isPlaying
-                      ? [
-                          BoxShadow(
-                            color: color.withValues(alpha: 0.35),
-                            blurRadius: 8,
-                          ),
-                        ]
-                      : null,
-                ),
-              ),
-            ),
-          );
-        });
-        return widget.vertical
-            ? SizedBox(
-                height: 136,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: bars,
-                ),
-              )
-            : SizedBox(
-                height: 36,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: bars,
-                ),
-              );
-      },
-    );
-  }
-}
 
 enum _PlaylistMenuAction { rename, changeIcon, delete }
 

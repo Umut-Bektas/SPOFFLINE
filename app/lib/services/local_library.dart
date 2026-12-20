@@ -22,6 +22,10 @@ class LocalLibrary {
 
   List<MediaTrack> get tracks => List.unmodifiable(_tracks);
   List<MediaPlaylist> get playlists => List.unmodifiable(_playlists);
+  Set<String> get importedAndroidSourceUris => {
+    for (final track in _tracks)
+      if (track.sourceUri != null) track.sourceUri!,
+  };
 
   PlaybackCheckpoint? get playbackCheckpoint {
     final serialized = _preferences.getString(_playbackKey);
@@ -134,6 +138,134 @@ class LocalLibrary {
     return playlist;
   }
 
+  Future<MediaPlaylist?> importAndroidFolder({
+    required String name,
+    required String sourceUri,
+    required Iterable<ImportedAndroidMediaFile> files,
+  }) async {
+    if (!_isAndroid) {
+      throw UnsupportedError(
+        'Folder playlist import is only available on Android.',
+      );
+    }
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty || sourceUri.isEmpty) {
+      throw ArgumentError('The selected folder has no usable name or URI.');
+    }
+    final incomingFiles = files.toList(growable: false);
+    final managedDirectory = p.canonicalize(
+      p.join(_supportDirectory.path, 'media'),
+    );
+    for (final file in incomingFiles) {
+      final canonicalPath = p.canonicalize(file.path);
+      if (!p.isWithin(managedDirectory, canonicalPath) ||
+          !await File(canonicalPath).exists() ||
+          file.sourceUri.isEmpty ||
+          file.title.trim().isEmpty) {
+        throw FileSystemException(
+          'An imported folder item is invalid or unavailable.',
+          file.path,
+        );
+      }
+      MediaTrack.fromPath(canonicalPath);
+    }
+
+    final existingPlaylistIndex = _playlists.indexWhere(
+      (playlist) => playlist.sourceUri == sourceUri,
+    );
+    if (incomingFiles.isEmpty && existingPlaylistIndex < 0) return null;
+
+    final previousTracks = List<MediaTrack>.of(_tracks);
+    final previousPlaylists = List<MediaPlaylist>.of(_playlists);
+    final previousTrackPaths = _tracks.map((track) => track.path).toSet();
+    final tracksBySourceUri = {
+      for (final track in _tracks)
+        if (track.sourceUri != null) track.sourceUri!: track,
+    };
+    final importedTrackPaths = <String>[];
+    for (final file in incomingFiles) {
+      final existing = tracksBySourceUri[file.sourceUri];
+      if (existing != null) {
+        importedTrackPaths.add(existing.path);
+        continue;
+      }
+      final media = MediaTrack.fromPath(file.path);
+      final track = MediaTrack(
+        title: file.title.trim(),
+        path: p.canonicalize(file.path),
+        kind: media.kind,
+        sourceUri: file.sourceUri,
+      );
+      _tracks.add(track);
+      tracksBySourceUri[file.sourceUri] = track;
+      importedTrackPaths.add(track.path);
+    }
+
+    final playlist = existingPlaylistIndex < 0
+        ? MediaPlaylist(
+            id: DateTime.now().microsecondsSinceEpoch.toString(),
+            name: trimmedName,
+            kind: MediaKind.audio,
+            trackPaths: const [],
+            sourceUri: sourceUri,
+          )
+        : _playlists[existingPlaylistIndex];
+    final mergedPaths = <String>{
+      ...playlist.trackPaths,
+      ...importedTrackPaths,
+    }.toList();
+    final tracksByPath = {for (final track in _tracks) track.path: track};
+    final kinds = mergedPaths
+        .map((path) => tracksByPath[path]?.kind)
+        .whereType<MediaKind>()
+        .toSet();
+    final kind = kinds.length > 1
+        ? MediaKind.mixed
+        : kinds.isEmpty
+        ? playlist.kind
+        : kinds.first;
+    final updatedPlaylist = playlist.copyWith(
+      kind: kind,
+      trackPaths: mergedPaths,
+    );
+    if (existingPlaylistIndex < 0) {
+      _playlists.add(updatedPlaylist);
+    } else {
+      _playlists[existingPlaylistIndex] = updatedPlaylist;
+    }
+
+    try {
+      if (_tracks.length != previousTracks.length) await _save();
+      await _savePlaylists();
+    } catch (error, stackTrace) {
+      _tracks
+        ..clear()
+        ..addAll(previousTracks);
+      _playlists
+        ..clear()
+        ..addAll(previousPlaylists);
+      try {
+        await _save();
+        await _savePlaylists();
+      } catch (rollbackError) {
+        throw StateError(
+          'Folder import failed and its saved state could not be restored: '
+          '$rollbackError',
+        );
+      }
+      for (final file in incomingFiles) {
+        final path = p.canonicalize(file.path);
+        if (!previousTrackPaths.contains(path) &&
+            p.isWithin(managedDirectory, path)) {
+          final importedFile = File(path);
+          if (await importedFile.exists()) await importedFile.delete();
+        }
+      }
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+    return updatedPlaylist;
+  }
+
   Future<void> renamePlaylist(String playlistId, String name) async {
     final trimmedName = name.trim();
     if (trimmedName.isEmpty) {
@@ -174,7 +306,7 @@ class LocalLibrary {
     );
     if (index < 0) throw StateError('The playlist no longer exists.');
     final playlist = _playlists[index];
-    if (playlist.kind != track.kind) {
+    if (playlist.kind != MediaKind.mixed && playlist.kind != track.kind) {
       throw ArgumentError('The media type does not match the playlist.');
     }
     if (!_tracks.any((item) => item.path == track.path)) {
@@ -190,6 +322,75 @@ class LocalLibrary {
       _playlists[index] = playlist;
       rethrow;
     }
+  }
+
+  bool canMergePlaylists(MediaPlaylist source, MediaPlaylist destination) {
+    if (source.id == destination.id) return false;
+    if (destination.kind == MediaKind.mixed ||
+        source.kind == destination.kind) {
+      return true;
+    }
+    if (source.kind != MediaKind.mixed) return false;
+    final tracksByPath = {for (final track in _tracks) track.path: track};
+    return source.trackPaths.every(
+      (path) => tracksByPath[path]?.kind == destination.kind,
+    );
+  }
+
+  Future<void> mergePlaylists({
+    required String sourcePlaylistId,
+    required String destinationPlaylistId,
+    required bool move,
+  }) async {
+    if (sourcePlaylistId == destinationPlaylistId) {
+      throw ArgumentError('A playlist cannot be merged into itself.');
+    }
+    final sourceIndex = _playlists.indexWhere(
+      (playlist) => playlist.id == sourcePlaylistId,
+    );
+    final destinationIndex = _playlists.indexWhere(
+      (playlist) => playlist.id == destinationPlaylistId,
+    );
+    if (sourceIndex < 0 || destinationIndex < 0) {
+      throw StateError('A playlist no longer exists.');
+    }
+    final source = _playlists[sourceIndex];
+    final destination = _playlists[destinationIndex];
+    if (!canMergePlaylists(source, destination)) {
+      throw ArgumentError('The playlists contain incompatible media types.');
+    }
+
+    final previousPlaylists = List<MediaPlaylist>.of(_playlists);
+    final mergedPaths = <String>{
+      ...destination.trackPaths,
+      ...source.trackPaths,
+    }.toList();
+    final tracksByPath = {for (final track in _tracks) track.path: track};
+    final kinds = mergedPaths
+        .map((path) => tracksByPath[path]?.kind)
+        .whereType<MediaKind>()
+        .toSet();
+    final destinationKind =
+        destination.kind == MediaKind.mixed || kinds.length > 1
+        ? MediaKind.mixed
+        : kinds.isEmpty
+        ? destination.kind
+        : kinds.first;
+    _playlists[destinationIndex] = destination.copyWith(
+      kind: destinationKind,
+      trackPaths: mergedPaths,
+    );
+    if (move) _playlists.removeAt(sourceIndex);
+
+    try {
+      await _savePlaylists();
+    } catch (_) {
+      _playlists
+        ..clear()
+        ..addAll(previousPlaylists);
+      rethrow;
+    }
+    if (move) await _deleteManagedIcon(source.iconPath);
   }
 
   Future<void> removeTrackFromPlaylist(
@@ -458,6 +659,18 @@ class PlaybackCheckpoint {
 
   final String path;
   final Duration position;
+}
+
+class ImportedAndroidMediaFile {
+  const ImportedAndroidMediaFile({
+    required this.sourceUri,
+    required this.path,
+    required this.title,
+  });
+
+  final String sourceUri;
+  final String path;
+  final String title;
 }
 
 class _ImportResult {

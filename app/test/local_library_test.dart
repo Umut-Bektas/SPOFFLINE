@@ -145,6 +145,115 @@ void main() {
   );
 
   test(
+    'Android folder imports persist mixed media and deduplicate by URI',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final supportDirectory = await Directory.systemTemp.createTemp();
+      final mediaDirectory = Directory('${supportDirectory.path}/media');
+      await mediaDirectory.create();
+      final audio = File('${mediaDirectory.path}/audio.mp3');
+      final video = File('${mediaDirectory.path}/video.mp4');
+      await audio.writeAsBytes([1, 2]);
+      await video.writeAsBytes([3, 4]);
+      addTearDown(() => supportDirectory.delete(recursive: true));
+
+      final library = LocalLibrary(preferences, supportDirectory, true);
+      final imported = [
+        ImportedAndroidMediaFile(
+          sourceUri: 'content://media/audio',
+          path: audio.path,
+          title: 'audio',
+        ),
+        ImportedAndroidMediaFile(
+          sourceUri: 'content://media/video',
+          path: video.path,
+          title: 'video',
+        ),
+      ];
+      final playlist = await library.importAndroidFolder(
+        name: 'Trips',
+        sourceUri: 'content://tree/trips',
+        files: imported,
+      );
+
+      expect(playlist?.kind, MediaKind.mixed);
+      expect(playlist?.trackPaths, [audio.path, video.path]);
+      await library.importAndroidFolder(
+        name: 'Trips',
+        sourceUri: 'content://tree/trips',
+        files: imported,
+      );
+      expect(library.tracks, hasLength(2));
+      expect(library.playlists, hasLength(1));
+
+      final restored = LocalLibrary(preferences, supportDirectory, true);
+      await restored.load();
+      expect(restored.playlists.single.kind, MediaKind.mixed);
+      expect(restored.playlists.single.trackPaths, [audio.path, video.path]);
+    },
+  );
+
+  test('playlist copy and move never alter the media file', () async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final supportDirectory = await Directory.systemTemp.createTemp();
+    final sourceFile = File('${supportDirectory.path}/song.mp3');
+    await sourceFile.writeAsBytes([1, 2, 3]);
+    addTearDown(() => supportDirectory.delete(recursive: true));
+
+    final library = LocalLibrary(preferences, supportDirectory, false);
+    final track = (await library.importAndGetTracks([sourceFile.path])).single;
+    final source = await library.createPlaylist(
+      name: 'Source',
+      kind: MediaKind.audio,
+    );
+    final copyDestination = await library.createPlaylist(
+      name: 'Copy',
+      kind: MediaKind.audio,
+    );
+    await library.addTrackToPlaylist(source.id, track);
+
+    await library.mergePlaylists(
+      sourcePlaylistId: source.id,
+      destinationPlaylistId: copyDestination.id,
+      move: false,
+    );
+    expect(
+      library.playlists.map((playlist) => playlist.id),
+      contains(source.id),
+    );
+    expect(
+      library.playlists
+          .singleWhere((playlist) => playlist.id == copyDestination.id)
+          .trackPaths,
+      [track.path],
+    );
+    expect(await sourceFile.exists(), isTrue);
+
+    final moveDestination = await library.createPlaylist(
+      name: 'Move',
+      kind: MediaKind.audio,
+    );
+    await library.mergePlaylists(
+      sourcePlaylistId: source.id,
+      destinationPlaylistId: moveDestination.id,
+      move: true,
+    );
+    expect(
+      library.playlists.map((playlist) => playlist.id),
+      isNot(contains(source.id)),
+    );
+    expect(
+      library.playlists
+          .singleWhere((playlist) => playlist.id == moveDestination.id)
+          .trackPaths,
+      [track.path],
+    );
+    expect(await sourceFile.exists(), isTrue);
+  });
+
+  test(
     'persists valid imports when a later path in the batch is invalid',
     () async {
       SharedPreferences.setMockInitialValues({});

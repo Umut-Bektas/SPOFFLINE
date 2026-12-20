@@ -32,10 +32,15 @@
 - [x] Android library: touch-friendly music/video and playlist navigation,
   playlist management and artwork, editable media names, and playlist-aware
   playback controls.
-- [x] spoffline workspace: responsive Home, Playlists, and Settings views with
-  live search, playlist management, persistent player controls, and animated
-  Now Playing panel; Classic remains available on Windows and Android, and
-  Unified remains available on Windows. Release `v1.3.4` passed validation.
+- [x] UI refresh implementation: a shared responsive, square-cornered
+  Windows/Android workspace with lazy lists, direct player controls, and no
+  animated Now Playing visualizer; old layouts are no longer selectable on
+  those platforms.
+- [x] Appearance implementation: Dark, Light, and Custom palettes with saved
+  custom colors, automatic Custom mode after edits, and named color presets.
+- [x] Android folder playlists: recursive MP3/MP4 import into app-private
+  storage, mixed-media support, source-URI deduplication, and playlist-only
+  copy/move merging.
 - [ ] Customization: theme modes, theme packages, wallpaper, visualizers, and
   clock module.
 - [ ] Integrations: free API adapters, metadata/artwork/lyrics, and fallbacks.
@@ -47,8 +52,9 @@
   and Android widgets.
 - [ ] Localization: Turkish and English initial packs; modular optional
   additional languages.
-- [ ] Verification: tests, accessibility, security review of theme isolation,
-  and platform validation.
+- [ ] Verification: run Dart formatting, Flutter tests/analyze, accessibility,
+  theme-isolation review, and platform validation. Local Flutter validation is
+  pending because the SDK is unavailable in the current environment.
 - [x] Release setup: configure the Android signing keystore secrets in GitHub
   Actions and publish versioned Windows and Android update assets. Release
   `v1.3.4` completed successfully with the Windows installer, portable ZIP,

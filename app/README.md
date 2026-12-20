@@ -32,27 +32,24 @@ The APK is written to
 `app/build/app/outputs/flutter-apk/app-release.apk`. The prototype uses
 Flutter's debug signing configuration when built locally. Locally built APKs
 cannot update the persistently signed APKs produced by CI.
-Language, light/dark mode, layout, and the editable three-color theme are
-stored on the device. The new **spoffline** workspace is the default for new
-installations on Windows and Android. It provides Home, Playlists, and Settings
-views, live library and playlist search, playlist management, responsive
-navigation, and a persistent player with an animated Now Playing panel.
-Settings lets users switch between spoffline and the previous layouts: Classic
-is available on both platforms, and Unified is available on Windows. The
-spoffline Settings view also keeps the existing language, appearance, theme,
-logo tint (Windows), and update controls. Existing Classic selections are
-migrated; other existing users can select their preferred layout at any time.
+Language and appearance settings are stored on the device. Windows and Android
+use the same responsive, flat-edged workspace with Library, Playlists, and
+Settings views, searchable lists, and a persistent player bar. Dark and Light
+restore their built-in palettes; Custom remembers the last edited colors.
+Custom palettes can be saved as named presets. Settings also includes language
+and update controls.
 
-The Windows Unified layout has collapsible music and video playlist navigation,
-custom playlist images, editable playlist and song names, and a switch back to
-Classic. The Classic Windows layout has a collapsible playlist sidebar, with
-video entries styled as a compact MP4 list. Windows video playback uses the
-main viewing area with built-in player controls and a visible video selector,
-without the app's duplicate playback controls. The Classic Android layout
-keeps its responsive touch layout with music/video filters, playlist
-navigation and management, custom playlist images, editable media names, and
-a visible video list; video playback uses built-in controls without duplicate
-app controls.
+Windows can recursively scan a selected folder. On Android, a selected folder
+and its subfolders are copied into app-private storage and displayed as a
+playlist; original files are never moved or deleted. Playlists can be copied
+into or moved into another compatible playlist. Moving removes only the source
+playlist after combining its entries; media files remain untouched. Playlist
+artwork and media names can also be edited.
+
+Both platforms use the integrated video viewing area and built-in playback
+controls for MP4 files. Search updates are debounced and long library and
+playlist views are built lazily for responsive scrolling on lower-powered
+devices.
 
 Android downloads updates to temporary storage and opens the package
 installer; it may first require allowing installs from spoffline in system
@@ -112,7 +109,7 @@ releases include the installer, portable ZIP, and signed Android APK.
 
 ## Publishing updates
 
-The app checks the latest GitHub release at startup and from Options. This
+The app checks the latest GitHub release at startup and from Settings. This
 contacts GitHub and requires internet access; no library or playback data is
 sent, and an unavailable connection does not prevent local playback.
 The repository and its releases must be public because the app checks GitHub
