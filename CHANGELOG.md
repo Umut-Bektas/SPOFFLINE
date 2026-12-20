@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.4] - 2026-12-20
+
+### Added
+
+- Add the responsive spoffline workspace as the default Windows and Android
+  layout, with Home, Playlists, and Settings views, live search, playlist
+  management, and a persistent player.
+- Keep Classic available on both platforms and Unified available on Windows;
+  persist layout selection and migrate existing Classic preferences.
+
 ## [1.3.3] - 2026-12-20
 
 ### Added

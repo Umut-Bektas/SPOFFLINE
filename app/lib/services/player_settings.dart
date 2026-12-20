@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+enum AppLayout { classic, unified, spoffline }
+
 class PlayerSettings {
   const PlayerSettings({
     required this.isTurkish,
@@ -8,7 +10,7 @@ class PlayerSettings {
     required this.primaryColor,
     required this.accentColor,
     required this.backgroundColor,
-    this.useLegacyDesktopLayout = false,
+    this.layout = AppLayout.spoffline,
     this.tintLogoWithTheme = false,
   });
 
@@ -17,6 +19,7 @@ class PlayerSettings {
   static const _primaryColorKey = 'theme.primaryColor';
   static const _accentColorKey = 'theme.accentColor';
   static const _backgroundColorKey = 'theme.backgroundColor';
+  static const _layoutKey = 'settings.libraryLayout';
   static const _legacyDesktopLayoutKey = 'settings.legacyDesktopLayout';
   static const _tintLogoWithThemeKey = 'settings.tintLogoWithTheme';
 
@@ -25,7 +28,7 @@ class PlayerSettings {
   final Color primaryColor;
   final Color accentColor;
   final Color backgroundColor;
-  final bool useLegacyDesktopLayout;
+  final AppLayout layout;
   final bool tintLogoWithTheme;
 
   bool get isDark => themeMode == ThemeMode.dark;
@@ -35,14 +38,13 @@ class PlayerSettings {
     ThemeMode themeMode = ThemeMode.dark,
   }) {
     final isDark = themeMode == ThemeMode.dark;
-    final foreground = isDark ? Colors.white : Colors.black;
     return PlayerSettings(
       isTurkish: isTurkish,
       themeMode: themeMode,
-      primaryColor: foreground,
-      accentColor: foreground,
+      primaryColor: const Color(0xFF1DB954),
+      accentColor: const Color(0xFF1DB954),
       backgroundColor: isDark
-          ? const Color(0xFF090909)
+          ? const Color(0xFF0F0F11)
           : const Color(0xFFF5F5F5),
     );
   }
@@ -60,6 +62,20 @@ class PlayerSettings {
       themeMode: themeMode,
     );
 
+    final layoutName = preferences.getString(_layoutKey);
+    AppLayout? savedLayout;
+    for (final item in AppLayout.values) {
+      if (item.name == layoutName) {
+        savedLayout = item;
+        break;
+      }
+    }
+    final previousDesktopLayout = preferences.getBool(_legacyDesktopLayoutKey);
+    final layout = savedLayout ??
+        (previousDesktopLayout == true
+            ? AppLayout.classic
+            : AppLayout.spoffline);
+
     return PlayerSettings(
       isTurkish: isTurkish,
       themeMode: themeMode,
@@ -74,8 +90,7 @@ class PlayerSettings {
         preferences.getInt(_backgroundColorKey) ??
             defaults.backgroundColor.toARGB32(),
       ),
-      useLegacyDesktopLayout:
-          preferences.getBool(_legacyDesktopLayoutKey) ?? false,
+      layout: layout,
       tintLogoWithTheme: preferences.getBool(_tintLogoWithThemeKey) ?? false,
     );
   }
@@ -86,7 +101,7 @@ class PlayerSettings {
     Color? primaryColor,
     Color? accentColor,
     Color? backgroundColor,
-    bool? useLegacyDesktopLayout,
+    AppLayout? layout,
     bool? tintLogoWithTheme,
   }) {
     final updatedThemeMode = themeMode ?? this.themeMode;
@@ -115,8 +130,7 @@ class PlayerSettings {
           (useUpdatedDefaults
               ? defaults.backgroundColor
               : this.backgroundColor),
-      useLegacyDesktopLayout:
-          useLegacyDesktopLayout ?? this.useLegacyDesktopLayout,
+      layout: layout ?? this.layout,
       tintLogoWithTheme: tintLogoWithTheme ?? this.tintLogoWithTheme,
     );
   }
@@ -129,10 +143,7 @@ class PlayerSettings {
       preferences.setInt(_primaryColorKey, primaryColor.toARGB32()),
       preferences.setInt(_accentColorKey, accentColor.toARGB32()),
       preferences.setInt(_backgroundColorKey, backgroundColor.toARGB32()),
-      preferences.setBool(
-        _legacyDesktopLayoutKey,
-        useLegacyDesktopLayout,
-      ),
+      preferences.setString(_layoutKey, layout.name),
       preferences.setBool(_tintLogoWithThemeKey, tintLogoWithTheme),
     ]);
     if (saved.any((success) => !success)) {

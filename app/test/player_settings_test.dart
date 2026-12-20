@@ -15,7 +15,7 @@ void main() {
       primaryColor: const Color(0xFFCC3366),
       accentColor: const Color(0xFF3366CC),
       backgroundColor: const Color(0xFFFFF0E0),
-      useLegacyDesktopLayout: true,
+      layout: AppLayout.classic,
       tintLogoWithTheme: true,
     );
 
@@ -27,8 +27,30 @@ void main() {
     expect(loaded.primaryColor, settings.primaryColor);
     expect(loaded.accentColor, settings.accentColor);
     expect(loaded.backgroundColor, settings.backgroundColor);
-    expect(loaded.useLegacyDesktopLayout, isTrue);
+    expect(loaded.layout, AppLayout.classic);
     expect(loaded.tintLogoWithTheme, isTrue);
+  });
+
+  test('the new spoffline layout is the default and persists selection', () async {
+    SharedPreferences.setMockInitialValues({});
+    final defaults = PlayerSettings.defaults(isTurkish: false);
+    expect(defaults.layout, AppLayout.spoffline);
+
+    final selected = defaults.copyWith(layout: AppLayout.unified);
+    await selected.save();
+    expect((await PlayerSettings.load()).layout, AppLayout.unified);
+  });
+
+  test('migrates the previous classic layout preference', () async {
+    SharedPreferences.setMockInitialValues({
+      'settings.legacyDesktopLayout': true,
+    });
+    expect((await PlayerSettings.load()).layout, AppLayout.classic);
+
+    SharedPreferences.setMockInitialValues({
+      'settings.legacyDesktopLayout': false,
+    });
+    expect((await PlayerSettings.load()).layout, AppLayout.spoffline);
   });
 
   test(
@@ -37,7 +59,7 @@ void main() {
       final defaults = PlayerSettings.defaults(isTurkish: false);
       final lightDefaults = defaults.copyWith(themeMode: ThemeMode.light);
       expect(lightDefaults.backgroundColor, const Color(0xFFF5F5F5));
-      expect(lightDefaults.primaryColor, Colors.black);
+      expect(lightDefaults.primaryColor, const Color(0xFF1DB954));
 
       final custom = defaults.copyWith(accentColor: const Color(0xFF11AA88));
       final customLight = custom.copyWith(themeMode: ThemeMode.light);

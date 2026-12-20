@@ -32,24 +32,34 @@ The APK is written to
 `app/build/app/outputs/flutter-apk/app-release.apk`. The prototype uses
 Flutter's debug signing configuration when built locally. Locally built APKs
 cannot update the persistently signed APKs produced by CI.
-Language, light/dark mode, and the editable three-color theme are stored on the
-device. Open Options to set primary, accent, and background colors with HEX
-values, RGB sliders, or direct RGB channel entry, or to manually check for an
-update. Windows also has a unified library layout with collapsible music and
-video playlist navigation, custom playlist images, editable playlist and song
-names, and a switch back to the classic layout. The classic Windows layout has
-the same collapsible playlist sidebar, with video entries styled as a compact
-MP4 list. Windows video playback uses the main viewing area with built-in
-player controls and a visible video selector, without the app's duplicate
-playback controls. Android keeps a responsive touch layout with music/video
-filters, playlist navigation and management, custom playlist images, editable
-media names, and a visible video list; video playback uses built-in controls
-without duplicate app controls. Android downloads updates to temporary storage
-and opens the package installer; it may first require allowing installs from
-spoffline in system settings, and the user must approve the install. Windows
-downloads the installer in-app, exits, and runs an in-place silent upgrade
-without opening the setup wizard. The installer shows progress and launches
-spoffline again when complete.
+Language, light/dark mode, layout, and the editable three-color theme are
+stored on the device. The new **spoffline** workspace is the default for new
+installations on Windows and Android. It provides Home, Playlists, and Settings
+views, live library and playlist search, playlist management, responsive
+navigation, and a persistent player with an animated Now Playing panel.
+Settings lets users switch between spoffline and the previous layouts: Classic
+is available on both platforms, and Unified is available on Windows. The
+spoffline Settings view also keeps the existing language, appearance, theme,
+logo tint (Windows), and update controls. Existing Classic selections are
+migrated; other existing users can select their preferred layout at any time.
+
+The Windows Unified layout has collapsible music and video playlist navigation,
+custom playlist images, editable playlist and song names, and a switch back to
+Classic. The Classic Windows layout has a collapsible playlist sidebar, with
+video entries styled as a compact MP4 list. Windows video playback uses the
+main viewing area with built-in player controls and a visible video selector,
+without the app's duplicate playback controls. The Classic Android layout
+keeps its responsive touch layout with music/video filters, playlist
+navigation and management, custom playlist images, editable media names, and
+a visible video list; video playback uses built-in controls without duplicate
+app controls.
+
+Android downloads updates to temporary storage and opens the package
+installer; it may first require allowing installs from spoffline in system
+settings, and the user must approve the install. Windows downloads the
+installer in-app, exits, and runs an in-place silent upgrade without opening
+the setup wizard. The installer shows progress and launches spoffline again
+when complete.
 
 Windows installer (requires Windows, the Visual Studio C++ desktop workload,
 and Inno Setup 6):
@@ -94,9 +104,9 @@ release tag; the release fails rather than publishing only a subset of platform
 assets. The persistent key is required for Android APK updates to install
 instead of being rejected as a different app.
 Artifact names include the app version and workflow run number, for example
-`spoffline-windows-installer-v1.3.2-build-<run>`.
+`spoffline-windows-installer-v1.3.4-build-<run>`.
 The matching
-`spoffline-windows-portable-v1.3.2-build-<run>` artifact contains the portable
+`spoffline-windows-portable-v1.3.4-build-<run>` artifact contains the portable
 ZIP with the executable and all required runtime files. Authorized Windows
 releases include the installer, portable ZIP, and signed Android APK.
 
