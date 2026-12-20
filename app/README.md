@@ -58,15 +58,31 @@ the app and runtime libraries for the current Windows user, adds a Start Menu
 shortcut, and offers an optional desktop shortcut. The installed files can be
 removed using Windows' installed-apps settings.
 
+For quick testing without installing, run the executable from the complete
+Flutter release folder:
+
+```powershell
+.\build\windows\x64\runner\Release\spoffline.exe
+```
+
+Keep `spoffline.exe`, `flutter_windows.dll`, the plugin DLLs, and the `data`
+directory together; the executable is not standalone. Windows CI packages that
+entire folder into a versioned portable ZIP, so testers can download and extract
+it without running the installer.
+
 The installer is not code-signed, so Windows SmartScreen may show a warning
 for testers. The GitHub Actions workflow builds and uploads the Windows
 installer on branch pushes, pull requests, and manual runs. Android analysis
 and tests run on pull requests and manual runs without access to the signing
-key. Version-tag builds publish the Windows installer only and do not build an
-APK. The persistent key is required for Android APK updates to install instead
-of being rejected as a different app. Artifact names include the app version
-and workflow run number, for example
+key. Version-tag builds publish the Windows installer and portable ZIP but do
+not build an APK. The persistent key is required for Android APK updates to
+install instead of being rejected as a different app. Artifact names include
+the app version and workflow run number, for example
 `spoffline-windows-installer-v1.3.0-build-<run>`.
+The matching
+`spoffline-windows-portable-v1.3.0-build-<run>` artifact contains the portable
+ZIP with the executable and all required runtime files. Authorized Windows
+releases include both the installer and portable ZIP.
 
 ## Publishing updates
 
@@ -85,8 +101,8 @@ discussion or documentation does not publish anything. Unless another version
 is requested, increment the patch component in `pubspec.yaml` (and keep the
 build number increasing), update `CHANGELOG.md`, run analysis/tests, and create
 a matching `v<version>` tag. The current desktop release workflow publishes the
-Windows installer only; it does not build or publish an Android APK. Never
-create a partial release manually.
+Windows installer and portable ZIP; it does not build or publish an Android
+APK. Never create a partial release manually.
 
 Before building Android APKs, confirm that all four repository Actions secrets
 are configured; never commit the keystore or disclose secret values:

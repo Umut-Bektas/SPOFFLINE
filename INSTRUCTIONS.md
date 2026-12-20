@@ -157,13 +157,17 @@ Never commit secrets or ship private credentials in binaries.
   policy, plans, or documentation is not release authorization.
 - For an authorized release, use the next patch version unless the maintainer
   specifies another version, and keep the Git tag identical to the app version.
-  Require both the Windows installer and persistently signed Android APK;
-  stop before pushing a release tag if tests or signing prerequisites are not
-  ready. The tag starts both builds; the release job must publish only after
-  both artifacts succeed. If either build fails, fix it and rerun the workflow;
-  never create a partial release manually.
+  For Windows desktop releases, require both the installer and portable ZIP;
+  the tag workflow must not build an Android APK. If a future request includes
+  Android, require the persistently signed APK as well and verify all signing
+  prerequisites before pushing the tag. Publish only after every requested
+  platform artifact succeeds; never create a partial release manually.
 - Add focused tests for behavior introduced or fixed and run the narrowest
   relevant test/build/lint validation.
+- Every Windows workflow run must publish both the installer and a versioned
+  portable ZIP containing the complete Flutter Release directory (the EXE,
+  runtime DLLs, plugins, and `data`). Keep this portable build available for
+  testing without installation and include it with authorized Windows releases.
 - Validate the theme sandbox against the stated security boundary before
   shipping power-user themes.
 - Update relevant documentation and `memory-bank/progress.md` when milestones

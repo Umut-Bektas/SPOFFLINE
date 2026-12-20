@@ -58,18 +58,22 @@ The app's update checker reads the latest public GitHub Release:
 This page lists the most recently published release.
 Ordinary code changes do not publish a release; publishing is reserved for an
 explicit `UPLOAD AS NEW RELEASE` request. Version-tag releases from the current
-Windows desktop workflow publish only the Windows installer; they do not build
-or update an Android APK.
+Windows desktop workflow publish the installer and portable ZIP; they do not
+build or update an Android APK.
 
 The [Build Windows and Android workflow page](https://github.com/Umut-Bektas/SPOFFLINE/actions/workflows/build.yml)
 also contains CI test artifacts. Those artifacts are not published releases.
 Open the newest successful `main` run and download the versioned Windows
 artifact. Pull requests and manual runs validate Android without receiving the
 signing key. Android APKs from earlier releases remain available on those
-release pages; current version-tag builds publish the Windows installer only:
+release pages; current version-tag builds publish Windows installer and
+portable artifacts:
 
 - `spoffline-windows-installer-v<version>-build-<run>`: extract the ZIP and run
   the setup executable.
+- `spoffline-windows-portable-v<version>-build-<run>`: extract the ZIP and run
+  `spoffline.exe` directly; keep the accompanying runtime files and `data`
+  folder together.
 - Android APK releases require the persistent signing key and a separate
   Android release workflow; this Windows-only release workflow does not build
   an APK.

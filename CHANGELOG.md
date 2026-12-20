@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Screenshot-inspired Windows video rows and a collapsible right-side playlist
   library in the classic desktop layout.
+- A versioned portable Windows ZIP with the executable and runtime files for
+  testing without running the installer.
 - Windows-only release publishing so missing Android signing credentials do
   not block desktop updates; update checks clearly report when a release has no
   matching platform asset.

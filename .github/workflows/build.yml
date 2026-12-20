@@ -85,7 +85,7 @@ jobs:
           if-no-files-found: error
 
   windows:
-    name: Windows installer
+    name: Windows installer and portable build
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -124,10 +124,30 @@ jobs:
           if (!(Test-Path $compiler)) { throw "Inno Setup compiler not found: $compiler" }
           & $compiler "/DAppVersion=$version" "installer.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE." }
+      - name: Package portable Windows build
+        shell: pwsh
+        run: |
+          $releasePath = "app\build\windows\x64\runner\Release"
+          $exePath = Join-Path $releasePath "spoffline.exe"
+          $runtimePath = Join-Path $releasePath "flutter_windows.dll"
+          $dataPath = Join-Path $releasePath "data"
+          if (!(Test-Path $exePath)) { throw "Portable executable not found: $exePath" }
+          if (!(Test-Path $runtimePath)) { throw "Flutter runtime DLL not found: $runtimePath" }
+          if (!(Test-Path $dataPath)) { throw "Flutter app data not found: $dataPath" }
+          $portablePath = "app\build\installer\spoffline-windows-portable-v${{ steps.app_version.outputs.version }}.zip"
+          Compress-Archive -Path "$releasePath\*" -DestinationPath $portablePath -CompressionLevel Optimal
+          if (!(Test-Path $portablePath) -or (Get-Item $portablePath).Length -eq 0) {
+            throw "Portable Windows archive was not produced."
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: spoffline-windows-installer-v${{ steps.app_version.outputs.version }}-build-${{ github.run_number }}
           path: app/build/installer/spoffline-setup-*.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spoffline-windows-portable-v${{ steps.app_version.outputs.version }}-build-${{ github.run_number }}
+          path: app/build/installer/spoffline-windows-portable-v${{ steps.app_version.outputs.version }}.zip
           if-no-files-found: error
 
   release:
@@ -153,6 +173,10 @@ jobs:
         with:
           name: spoffline-windows-installer-${{ github.ref_name }}-build-${{ github.run_number }}
           path: release-assets/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: spoffline-windows-portable-${{ github.ref_name }}-build-${{ github.run_number }}
+          path: release-assets/portable
       - name: Create release with update assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -164,9 +188,16 @@ jobs:
             echo "The Windows setup installer is missing." >&2
             exit 1
           fi
+          portable="$(find release-assets/portable -maxdepth 1 -type f -name 'spoffline-windows-portable-v*.zip' -print -quit)"
+          if [[ -z "$portable" ]]; then
+            echo "The portable Windows build is missing." >&2
+            exit 1
+          fi
           cp "$installer" release-assets/publish/spoffline-windows-setup.exe
+          cp "$portable" "release-assets/publish/spoffline-windows-portable-${GITHUB_REF_NAME#v}.zip"
           gh release create "$GITHUB_REF_NAME" \
             release-assets/publish/spoffline-windows-setup.exe \
+            "release-assets/publish/spoffline-windows-portable-${GITHUB_REF_NAME#v}.zip" \
             --title "spoffline ${GITHUB_REF_NAME#v}" \
             --generate-notes \
             --latest
