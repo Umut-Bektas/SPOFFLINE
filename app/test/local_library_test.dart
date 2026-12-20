@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:spoffline/models/media_track.dart';
 import 'package:spoffline/services/local_library.dart';
@@ -178,7 +179,10 @@ void main() {
       );
 
       expect(playlist?.kind, MediaKind.mixed);
-      expect(playlist?.trackPaths, [audio.path, video.path]);
+      expect(playlist?.trackPaths, [
+        p.canonicalize(audio.path),
+        p.canonicalize(video.path),
+      ]);
       await library.importAndroidFolder(
         name: 'Trips',
         sourceUri: 'content://tree/trips',
@@ -190,7 +194,10 @@ void main() {
       final restored = LocalLibrary(preferences, supportDirectory, true);
       await restored.load();
       expect(restored.playlists.single.kind, MediaKind.mixed);
-      expect(restored.playlists.single.trackPaths, [audio.path, video.path]);
+      expect(restored.playlists.single.trackPaths, [
+        p.canonicalize(audio.path),
+        p.canonicalize(video.path),
+      ]);
     },
   );
 
