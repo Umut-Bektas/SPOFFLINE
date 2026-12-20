@@ -201,6 +201,72 @@ void main() {
     },
   );
 
+  test(
+    'Android folder import normalizes an aliased app storage path',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final supportDirectory = await Directory.systemTemp.createTemp();
+      final aliasDirectory = await Directory.systemTemp.createTemp();
+      final mediaDirectory = Directory(
+        p.join(supportDirectory.path, 'media'),
+      );
+      await mediaDirectory.create();
+      final sourceFile = File(p.join(mediaDirectory.path, 'song.mp3'));
+      await sourceFile.writeAsBytes([1, 2, 3]);
+      final alias = Link(p.join(aliasDirectory.path, 'app-files'));
+      await alias.create(supportDirectory.path);
+      addTearDown(() async {
+        await aliasDirectory.delete(recursive: true);
+        await supportDirectory.delete(recursive: true);
+      });
+
+      final library = LocalLibrary(preferences, supportDirectory, true);
+      final playlist = await library.importAndroidFolder(
+        name: 'Aliased folder',
+        sourceUri: 'content://tree/alias',
+        files: [
+          ImportedAndroidMediaFile(
+            sourceUri: 'content://media/aliased-song',
+            path: p.join(alias.path, 'media', 'song.mp3'),
+            title: 'song',
+          ),
+        ],
+      );
+
+      expect(playlist, isNotNull);
+      expect(
+        library.tracks.single.path,
+        await sourceFile.resolveSymbolicLinks(),
+      );
+      final outsideFile = File(p.join(aliasDirectory.path, 'outside.mp3'));
+      await outsideFile.writeAsBytes([4, 5, 6]);
+      final escapingLink = Link(p.join(mediaDirectory.path, 'outside.mp3'));
+      await escapingLink.create(outsideFile.path);
+      await expectLater(
+        library.importAndroidFolder(
+          name: 'Outside folder',
+          sourceUri: 'content://tree/outside',
+          files: [
+            ImportedAndroidMediaFile(
+              sourceUri: 'content://media/outside',
+              path: escapingLink.path,
+              title: 'outside',
+            ),
+          ],
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(await outsideFile.exists(), isTrue);
+
+      await library.remove(library.tracks.single);
+      expect(await sourceFile.exists(), isFalse);
+    },
+    skip: Platform.isWindows
+        ? 'Directory symlinks are unavailable on Windows.'
+        : false,
+  );
+
   test('playlist copy and move never alter the media file', () async {
     SharedPreferences.setMockInitialValues({});
     final preferences = await SharedPreferences.getInstance();

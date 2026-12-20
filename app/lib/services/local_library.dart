@@ -153,21 +153,33 @@ class LocalLibrary {
       throw ArgumentError('The selected folder has no usable name or URI.');
     }
     final incomingFiles = files.toList(growable: false);
-    final managedDirectory = p.canonicalize(
+    final managedDirectoryPath = await Directory(
       p.join(_supportDirectory.path, 'media'),
-    );
+    ).resolveSymbolicLinks();
+    final resolvedPaths = <String>[];
     for (final file in incomingFiles) {
-      final canonicalPath = p.canonicalize(file.path);
-      if (!p.isWithin(managedDirectory, canonicalPath) ||
-          !await File(canonicalPath).exists() ||
-          file.sourceUri.isEmpty ||
-          file.title.trim().isEmpty) {
+      if (file.sourceUri.isEmpty || file.title.trim().isEmpty) {
         throw FileSystemException(
           'An imported folder item is invalid or unavailable.',
           file.path,
         );
       }
-      MediaTrack.fromPath(canonicalPath);
+      final importedFile = File(file.path);
+      if (!await importedFile.exists()) {
+        throw FileSystemException(
+          'An imported folder item is invalid or unavailable.',
+          file.path,
+        );
+      }
+      final resolvedPath = await importedFile.resolveSymbolicLinks();
+      if (!p.isWithin(managedDirectoryPath, resolvedPath)) {
+        throw FileSystemException(
+          'An imported folder item is invalid or unavailable.',
+          file.path,
+        );
+      }
+      MediaTrack.fromPath(resolvedPath);
+      resolvedPaths.add(resolvedPath);
     }
 
     final existingPlaylistIndex = _playlists.indexWhere(
@@ -177,28 +189,31 @@ class LocalLibrary {
 
     final previousTracks = List<MediaTrack>.of(_tracks);
     final previousPlaylists = List<MediaPlaylist>.of(_playlists);
-    final previousTrackPaths = _tracks.map((track) => track.path).toSet();
     final tracksBySourceUri = {
       for (final track in _tracks)
         if (track.sourceUri != null) track.sourceUri!: track,
     };
     final importedTrackPaths = <String>[];
-    for (final file in incomingFiles) {
+    final newlyImportedPaths = <String>{};
+    for (var index = 0; index < incomingFiles.length; index++) {
+      final file = incomingFiles[index];
       final existing = tracksBySourceUri[file.sourceUri];
       if (existing != null) {
         importedTrackPaths.add(existing.path);
         continue;
       }
-      final media = MediaTrack.fromPath(file.path);
+      final resolvedPath = resolvedPaths[index];
+      final media = MediaTrack.fromPath(resolvedPath);
       final track = MediaTrack(
         title: file.title.trim(),
-        path: p.canonicalize(file.path),
+        path: resolvedPath,
         kind: media.kind,
         sourceUri: file.sourceUri,
       );
       _tracks.add(track);
       tracksBySourceUri[file.sourceUri] = track;
       importedTrackPaths.add(track.path);
+      newlyImportedPaths.add(track.path);
     }
 
     final playlist = existingPlaylistIndex < 0
@@ -253,10 +268,8 @@ class LocalLibrary {
           '$rollbackError',
         );
       }
-      for (final file in incomingFiles) {
-        final path = p.canonicalize(file.path);
-        if (!previousTrackPaths.contains(path) &&
-            p.isWithin(managedDirectory, path)) {
+      for (final path in newlyImportedPaths) {
+        if (p.isWithin(managedDirectoryPath, path)) {
           final importedFile = File(path);
           if (await importedFile.exists()) await importedFile.delete();
         }
@@ -613,10 +626,9 @@ class LocalLibrary {
       rethrow;
     }
 
-    if (_isAndroid &&
-        p.isWithin(p.join(_supportDirectory.path, 'media'), track.path)) {
-      final file = File(track.path);
-      if (await file.exists()) await file.delete();
+    if (_isAndroid) {
+      final managedPath = await _resolveManagedMediaPath(track.path);
+      if (managedPath != null) await File(managedPath).delete();
     }
   }
 
@@ -646,6 +658,17 @@ class LocalLibrary {
     if (!p.isWithin(iconDirectory, iconPath)) return;
     final file = File(iconPath);
     if (await file.exists()) await file.delete();
+  }
+
+  Future<String?> _resolveManagedMediaPath(String path) async {
+    final mediaFile = File(path);
+    final mediaDirectory = Directory(
+      p.join(_supportDirectory.path, 'media'),
+    );
+    if (!await mediaFile.exists() || !await mediaDirectory.exists()) return null;
+    final mediaDirectoryPath = await mediaDirectory.resolveSymbolicLinks();
+    final resolvedPath = await mediaFile.resolveSymbolicLinks();
+    return p.isWithin(mediaDirectoryPath, resolvedPath) ? resolvedPath : null;
   }
 
   bool _isSupported(String filePath) {
