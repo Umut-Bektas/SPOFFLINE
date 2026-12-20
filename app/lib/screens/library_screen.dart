@@ -7,11 +7,11 @@ import 'package:flutter/services.dart'
     show
         FilteringTextInputFormatter,
         KeyDownEvent,
-        KeyEventResult,
         LogicalKeyboardKey,
         MethodChannel,
         PlatformException,
         rootBundle;
+import 'package:flutter/widgets.dart' show KeyEventResult;
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -1565,7 +1565,6 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 
   Widget _buildSpofflineMain({required bool compact}) {
-    final colors = Theme.of(context).colorScheme;
     return Column(
       children: [
         _buildSpofflineTopBar(compact: compact),
@@ -1864,7 +1863,7 @@ class _LibraryScreenState extends State<LibraryScreen>
             ),
           ),
         ),
-        if (trailing != null) trailing,
+        ?trailing,
       ],
     ),
   );
@@ -2081,7 +2080,6 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 
   Widget _buildSpofflineVideoStage({required bool compact}) {
-    final colors = Theme.of(context).colorScheme;
     final videoTracks = widget.library.tracks
         .where((track) => track.kind == MediaKind.video)
         .toList();
@@ -2508,7 +2506,6 @@ class _LibraryScreenState extends State<LibraryScreen>
     required bool compact,
   }) {
     final settings = widget.settings;
-    final colors = Theme.of(context).colorScheme;
     final layoutSegments = [
       ButtonSegment(
         value: AppLayout.classic,
@@ -3137,6 +3134,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                         ),
                       ],
                     ),
+            ),
           if (compact)
             StreamBuilder<bool>(
               stream: _player.stream.playing,
