@@ -7,13 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.3.1] - 2026-12-20
+## [1.3.2] - 2026-12-20
 
 ### Changed
 
 - Give Windows video playback a full-height viewing area with a visible video
   selector and built-in player controls; hide the app's duplicate controls
   while videos play.
+
+## [1.3.1] - 2026-12-20
+
+### Added
+
+- Download updates in-app with progress and cancellation, silently upgrade the
+  existing Windows installation, and hand Android APKs to the system installer.
+- Publish persistently signed Android APKs with version-tag releases so the
+  Android updater has a matching release asset.
+- Record Windows update and installer logs and attempt to restore the current
+  app after an update failure.
 
 ## [1.3.0] - 2026-12-19
 

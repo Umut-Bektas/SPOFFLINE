@@ -146,7 +146,8 @@ Never commit secrets or ship private credentials in binaries.
 - Follow the repository's existing conventions and keep changes scoped to the
   active milestone.
 - Startup update checks must be non-blocking, send no library/playback data,
-  and ask before opening an update download; users can skip a release version.
+  and ask before downloading/installing an update; users can skip a release
+  version.
 - Make failures explicit; do not silently disguise unavailable services or
   unsupported download permissions.
 - GitHub Releases are the app's public update source. Keep the repository and
@@ -157,11 +158,12 @@ Never commit secrets or ship private credentials in binaries.
   policy, plans, or documentation is not release authorization.
 - For an authorized release, use the next patch version unless the maintainer
   specifies another version, and keep the Git tag identical to the app version.
-  For Windows desktop releases, require both the installer and portable ZIP;
-  the tag workflow must not build an Android APK. If a future request includes
-  Android, require the persistently signed APK as well and verify all signing
-  prerequisites before pushing the tag. Publish only after every requested
-  platform artifact succeeds; never create a partial release manually.
+  For Windows desktop releases, require both the installer and portable ZIP.
+  A Windows-only release must not build an Android APK. When Android update
+  distribution is enabled, require the persistently signed APK as well and
+  verify all signing prerequisites before pushing the tag. Publish only after
+  every requested platform artifact succeeds; never create a partial release
+  manually.
 - Add focused tests for behavior introduced or fixed and run the narrowest
   relevant test/build/lint validation.
 - Every Windows workflow run must publish both the installer and a versioned

@@ -11,6 +11,7 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher=Umut Bektas
 DefaultDirName={localappdata}\Programs\spoffline
+UsePreviousAppDir=yes
 DefaultGroupName=spoffline
 UninstallDisplayIcon={app}\{#AppExeName}
 LicenseFile=..\LICENSE
@@ -39,4 +40,4 @@ Name: "{autoprograms}\spoffline"; Filename: "{app}\{#AppExeName}"; WorkingDir: "
 Name: "{autodesktop}\spoffline"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#AppExeName}"; Description: "Launch spoffline"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\{#AppExeName}"; Description: "Launch spoffline"; Flags: postinstall nowait

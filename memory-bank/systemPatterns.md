@@ -14,6 +14,10 @@ decisions are noted where they differ from the eventual full product.
   and explicit recursive scanning of a user-selected folder.
 - Imported file names are shown as text; the MVP does not render custom HTML
   or execute imported content.
+- Update checks fetch only public GitHub release metadata and send no library
+  or playback data. Downloads are stored temporarily, validated against trusted
+  release URLs, and handed to the native Windows or Android installer; each
+  platform retains its own user confirmation and signing requirements.
 
 ## Pluggable service adapters with fallbacks
 

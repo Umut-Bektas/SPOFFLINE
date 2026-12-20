@@ -9,6 +9,10 @@
 - **Persistence:** App-local files and preferences; no account or server.
 - **Windows packaging:** Inno Setup installer containing the full Flutter
   application bundle.
+- **Updates:** Dart downloads trusted release assets to temporary storage.
+  Windows silently runs the Inno Setup installer after the app exits and
+  reuses its prior installation directory; Android uses a `FileProvider` URI
+  and the system package installer with user confirmation.
 
 Flutter provides one responsive UI and shared application code for Windows
 and Android, is FOSS, and has established file-picker and local media plugins.
