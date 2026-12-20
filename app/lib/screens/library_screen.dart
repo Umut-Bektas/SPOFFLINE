@@ -2936,6 +2936,27 @@ class _LibraryScreenState extends State<LibraryScreen>
                       ],
                     ),
             ),
+          if (Platform.isWindows && !compact && !isVideo)
+            SizedBox(
+              width: 150,
+              child: Tooltip(
+                message: _text('Player volume', 'Oynatıcı sesi'),
+                child: StreamBuilder<double>(
+                  stream: _player.stream.volume,
+                  initialData: _player.state.volume,
+                  builder: (context, snapshot) {
+                    final volume = (snapshot.data ?? 100)
+                        .clamp(0, 100)
+                        .toDouble();
+                    return Slider(
+                      value: volume,
+                      max: 100,
+                      onChanged: (value) => _player.setVolume(value),
+                    );
+                  },
+                ),
+              ),
+            ),
           if (compact)
             StreamBuilder<bool>(
               stream: _player.stream.playing,

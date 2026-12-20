@@ -35,8 +35,8 @@
 - [x] UI refresh implementation: a shared responsive, square-cornered
   Windows/Android workspace with lazy lists, direct player controls, and no
   animated Now Playing visualizer; tapping the now-playing track opens a
-  full-screen player with seeking and playback navigation; system volume
-  controls playback volume.
+  full-screen player with seeking and playback navigation. Android uses
+  system volume controls, while Windows desktop has one player volume slider.
   Old layouts are no longer selectable on those platforms.
 - [x] Appearance implementation: Dark, Light, and Custom palettes with saved
   custom colors, automatic Custom mode after edits, and named color presets.

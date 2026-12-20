@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Use system volume controls instead of in-app volume sliders and mute buttons.
+- Use system volume controls on Android and a single volume slider on Windows
+  desktop.
 
 ## [1.4.1] - 2026-12-20
 
