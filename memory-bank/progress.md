@@ -34,8 +34,9 @@
   playback controls.
 - [x] UI refresh implementation: a shared responsive, square-cornered
   Windows/Android workspace with lazy lists, direct player controls, and no
-  animated Now Playing visualizer; old layouts are no longer selectable on
-  those platforms.
+  animated Now Playing visualizer; tapping the now-playing track opens a
+  full-screen player with seeking, playback navigation, and volume controls.
+  Old layouts are no longer selectable on those platforms.
 - [x] Appearance implementation: Dark, Light, and Custom palettes with saved
   custom colors, automatic Custom mode after edits, and named color presets.
 - [x] Android folder playlists: recursive MP3/MP4 import into app-private

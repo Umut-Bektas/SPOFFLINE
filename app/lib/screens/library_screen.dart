@@ -79,6 +79,7 @@ class _LibraryScreenState extends State<LibraryScreen>
   String _spofflineSearch = '';
   bool _spofflinePlaylistFromManager = false;
   bool _spofflineVideoFullscreen = false;
+  bool _spofflinePlayerFullscreen = false;
   Timer? _searchDebounce;
   double _spofflineLastVolume = 80;
   Duration _lastQueuedPosition = Duration.zero;
@@ -364,6 +365,13 @@ class _LibraryScreenState extends State<LibraryScreen>
     setState(() {
       _selectedTrack = track;
       _desktopMediaKind = track.kind;
+      if (_spofflinePlayerFullscreen && track.kind == MediaKind.video) {
+        _spofflinePlayerFullscreen = false;
+        _spofflineVideoFullscreen = true;
+      } else if (_spofflineVideoFullscreen && track.kind == MediaKind.audio) {
+        _spofflineVideoFullscreen = false;
+        _spofflinePlayerFullscreen = true;
+      }
       final selectedPlaylist = _desktopPlaylist(_desktopPlaylistId);
       if (selectedPlaylist != null &&
           (selectedPlaylist.kind != MediaKind.mixed &&
@@ -1400,45 +1408,62 @@ class _LibraryScreenState extends State<LibraryScreen>
     final compact = MediaQuery.sizeOf(context).width <= 768;
     final footerHeight = compact ? 76.0 : 78.0;
     final bottomNavHeight = compact ? 58.0 : 0.0;
-    return Focus(
-      autofocus: true,
-      onKeyEvent: (node, event) {
-        if (event is KeyDownEvent &&
-            event.logicalKey == LogicalKeyboardKey.escape &&
-            _spofflineVideoFullscreen) {
-          setState(() => _spofflineVideoFullscreen = false);
-          return KeyEventResult.handled;
+    return PopScope(
+      canPop: !_spofflineVideoFullscreen && !_spofflinePlayerFullscreen,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop &&
+            (_spofflineVideoFullscreen || _spofflinePlayerFullscreen)) {
+          setState(() {
+            _spofflineVideoFullscreen = false;
+            _spofflinePlayerFullscreen = false;
+          });
         }
-        return KeyEventResult.ignored;
       },
-      child: Scaffold(
-        body: SafeArea(
-          child: Stack(
-            children: [
-              Column(
-                children: [
-                  Expanded(
-                    child: compact
-                        ? _buildSpofflineMain(compact: true)
-                        : Row(
-                            children: [
-                              _buildSpofflineSidebar(),
-                              Expanded(
-                                child: _buildSpofflineMain(compact: false),
-                              ),
-                            ],
-                          ),
-                  ),
-                  _buildSpofflinePlayerBar(compact: compact),
-                  if (compact) _buildSpofflineBottomNavigation(),
-                ],
-              ),
-              if (_spofflineVideoFullscreen)
-                Positioned.fill(
-                  bottom: footerHeight + bottomNavHeight,
-                  child: _buildSpofflineFullscreenStage(),
+      child: Focus(
+        autofocus: true,
+        onKeyEvent: (node, event) {
+          if (event is KeyDownEvent &&
+              event.logicalKey == LogicalKeyboardKey.escape &&
+              (_spofflineVideoFullscreen || _spofflinePlayerFullscreen)) {
+            setState(() {
+              _spofflineVideoFullscreen = false;
+              _spofflinePlayerFullscreen = false;
+            });
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: Scaffold(
+          body: SafeArea(
+            child: Stack(
+              children: [
+                Column(
+                  children: [
+                    Expanded(
+                      child: compact
+                          ? _buildSpofflineMain(compact: true)
+                          : Row(
+                              children: [
+                                _buildSpofflineSidebar(),
+                                Expanded(
+                                  child: _buildSpofflineMain(compact: false),
+                                ),
+                              ],
+                            ),
+                    ),
+                    _buildSpofflinePlayerBar(compact: compact),
+                    if (compact) _buildSpofflineBottomNavigation(),
+                  ],
                 ),
-            ],
+                if (_spofflineVideoFullscreen)
+                  Positioned.fill(
+                    bottom: footerHeight + bottomNavHeight,
+                    child: _buildSpofflineFullscreenStage(),
+                  ),
+                if (_spofflinePlayerFullscreen)
+                  Positioned.fill(child: _buildSpofflineFullscreenPlayer()),
+              ],
+            ),
           ),
         ),
       ),
@@ -2805,49 +2830,50 @@ class _LibraryScreenState extends State<LibraryScreen>
       padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 20),
       child: Row(
         children: [
-          SizedBox(
-            width: compact ? 142 : 230,
-            child: Row(
-              children: [
-                SizedBox(
-                  width: compact ? 36 : 42,
-                  height: compact ? 36 : 42,
-                  child: ColoredBox(
-                    color: colors.surfaceContainerHighest,
-                    child: Icon(
-                      isVideo
-                          ? Icons.movie_outlined
-                          : Icons.graphic_eq_rounded,
-                      color: colors.primary,
-                      size: compact ? 20 : 23,
+          InkWell(
+            onTap: track == null ? null : _openSpofflineFullscreenPlayer,
+            child: SizedBox(
+              width: compact ? 142 : 230,
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: compact ? 36 : 42,
+                    height: compact ? 36 : 42,
+                    child: ColoredBox(
+                      color: colors.surfaceContainerHighest,
+                      child: Icon(
+                        isVideo
+                            ? Icons.movie_outlined
+                            : Icons.graphic_eq_rounded,
+                        color: colors.primary,
+                        size: compact ? 20 : 23,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        track?.title ?? _text('Not playing', 'Oynatılmıyor'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          track?.title ?? _text('Not playing', 'Oynatılmıyor'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(fontWeight: FontWeight.w600),
                         ),
-                      ),
-                      Text(
-                        track?.extension ?? _text('spoffline', 'spoffline'),
-                        maxLines: 1,
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: colors.onSurfaceVariant,
+                        Text(
+                          track?.extension ?? _text('spoffline', 'spoffline'),
+                          maxLines: 1,
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(color: colors.onSurfaceVariant),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           if (compact)
@@ -3036,6 +3062,160 @@ class _LibraryScreenState extends State<LibraryScreen>
 
   bool get trackCanSeek =>
       _selectedTrack != null && _player.state.duration > Duration.zero;
+
+  void _openSpofflineFullscreenPlayer() {
+    final track = _selectedTrack;
+    if (track == null) return;
+    setState(() {
+      if (track.kind == MediaKind.video) {
+        _spofflineVideoFullscreen = true;
+      } else {
+        _spofflinePlayerFullscreen = true;
+      }
+    });
+  }
+
+  Widget _buildSpofflineFullscreenPlayer() {
+    final track = _selectedTrack;
+    final colors = Theme.of(context).colorScheme;
+    final viewport = MediaQuery.sizeOf(context);
+    final artworkSize = math.min(
+      300.0,
+      math.min(viewport.width * 0.7, viewport.height * 0.34),
+    );
+    final contentWidth = math.min(560.0, viewport.width - 48);
+
+    return Material(
+      color: colors.surface,
+      child: SafeArea(
+        child: Column(
+          children: [
+            SizedBox(
+              height: 56,
+              child: Row(
+                children: [
+                  IconButton(
+                    tooltip: _text('Close player', 'Oynatıcıyı kapat'),
+                    onPressed: () =>
+                        setState(() => _spofflinePlayerFullscreen = false),
+                    icon: const Icon(Icons.arrow_back),
+                  ),
+                  Expanded(
+                    child: Center(
+                      child: Text(
+                        _text('Now playing', 'Şimdi çalıyor'),
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 48),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 16,
+                  ),
+                  child: SizedBox(
+                    width: contentWidth,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox.square(
+                          dimension: artworkSize,
+                          child: ColoredBox(
+                            color: colors.surfaceContainerHighest,
+                            child: Icon(
+                              track?.kind == MediaKind.video
+                                  ? Icons.movie_outlined
+                                  : Icons.graphic_eq_rounded,
+                              color: colors.primary,
+                              size: math.min(112.0, artworkSize * 0.42),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 28),
+                        Text(
+                          track?.title ?? _text('Not playing', 'Oynatılmıyor'),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.headlineSmall
+                              ?.copyWith(fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          track?.extension ?? 'spoffline',
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(color: colors.onSurfaceVariant),
+                        ),
+                        const SizedBox(height: 22),
+                        _buildSpofflineSeekBar(),
+                        const SizedBox(height: 10),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            IconButton(
+                              tooltip: _text('Previous', 'Önceki'),
+                              onPressed: track == null ? null : _playPrevious,
+                              iconSize: 30,
+                              icon: const Icon(Icons.skip_previous_rounded),
+                            ),
+                            const SizedBox(width: 20),
+                            StreamBuilder<bool>(
+                              stream: _player.stream.playing,
+                              initialData: false,
+                              builder: (context, snapshot) {
+                                final playing = snapshot.data ?? false;
+                                return IconButton.filledTonal(
+                                  tooltip: playing
+                                      ? _text('Pause', 'Duraklat')
+                                      : _text('Play', 'Oynat'),
+                                  onPressed: track == null || _busy
+                                      ? null
+                                      : () => _player.playOrPause(),
+                                  iconSize: 34,
+                                  icon: _busy
+                                      ? const SizedBox(
+                                          width: 22,
+                                          height: 22,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : Icon(
+                                          playing
+                                              ? Icons.pause_rounded
+                                              : Icons.play_arrow_rounded,
+                                        ),
+                                );
+                              },
+                            ),
+                            const SizedBox(width: 20),
+                            IconButton(
+                              tooltip: _text('Next', 'Sonraki'),
+                              onPressed: track == null ? null : _playNext,
+                              iconSize: 30,
+                              icon: const Icon(Icons.skip_next_rounded),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 18),
+                        SizedBox(width: 280, child: _buildVolumeControl()),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   void _toggleSpofflineMute() {
     final currentVolume = _player.state.volume;

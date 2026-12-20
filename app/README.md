@@ -37,7 +37,8 @@ use the same responsive, flat-edged workspace with Library, Playlists, and
 Settings views, searchable lists, and a persistent player bar. Dark and Light
 restore their built-in palettes; Custom remembers the last edited colors.
 Custom palettes can be saved as named presets. Settings also includes language
-and update controls.
+and update controls. Tap the now-playing track in the player bar to open the
+full-screen player with seeking, previous/next, play/pause, and volume controls.
 
 Windows can recursively scan a selected folder. On Android, a selected folder
 and its subfolders are copied into app-private storage and displayed as a
