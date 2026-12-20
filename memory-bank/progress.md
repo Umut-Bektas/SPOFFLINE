@@ -58,7 +58,7 @@
   pending because the SDK is unavailable in the current environment.
 - [x] Release setup: configure the Android signing keystore secrets in GitHub
   Actions and publish versioned Windows and Android update assets. Release
-  `v1.3.4` completed successfully with the Windows installer, portable ZIP,
+  `v1.4.1` completed successfully with the Windows installer, portable ZIP,
   and persistently signed Android APK; Windows code signing remains deferred.
 
 ## Explicit constraint
