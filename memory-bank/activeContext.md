@@ -13,7 +13,7 @@ The app now persists language/theme settings, provides an Easy three-color
 HEX/RGB theme builder, and checks GitHub Releases at startup and on demand from
 Options. The app downloads trusted update files into temporary storage with
 progress and cancellation. The now-playing track opens a full-screen player
-with seeking, playback navigation, and volume controls.
+with seeking and playback navigation; playback volume follows system controls.
 Android hands the APK to its package installer; Windows exits and silently
 upgrades the existing installation, then restarts the app. Version-tag releases
 require the configured Android signing keystore in GitHub Actions secrets.

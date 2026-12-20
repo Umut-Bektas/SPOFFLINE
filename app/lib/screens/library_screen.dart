@@ -81,7 +81,6 @@ class _LibraryScreenState extends State<LibraryScreen>
   bool _spofflineVideoFullscreen = false;
   bool _spofflinePlayerFullscreen = false;
   Timer? _searchDebounce;
-  double _spofflineLastVolume = 80;
   Duration _lastQueuedPosition = Duration.zero;
   Future<void> _playbackSaveQueue = Future<void>.value();
 
@@ -2957,40 +2956,6 @@ class _LibraryScreenState extends State<LibraryScreen>
                 ),
               ),
             )
-          else if (!isVideo)
-            SizedBox(
-              width: 170,
-              child: Row(
-                children: [
-                  IconButton(
-                    tooltip: _player.state.volume == 0
-                        ? _text('Unmute', 'Sesi aç')
-                        : _text('Mute', 'Sessize al'),
-                    onPressed: _toggleSpofflineMute,
-                    icon: Icon(
-                      _player.state.volume == 0
-                          ? Icons.volume_off_outlined
-                          : Icons.volume_up_outlined,
-                      size: 19,
-                    ),
-                  ),
-                  Expanded(
-                    child: StreamBuilder<double>(
-                      stream: _player.stream.volume,
-                      initialData: 100,
-                      builder: (context, snapshot) => Slider(
-                        value: (snapshot.data ?? 100).clamp(0, 100).toDouble(),
-                        max: 100,
-                        onChanged: (value) {
-                          _player.setVolume(value);
-                          if (value > 0) _spofflineLastVolume = value;
-                        },
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
           if (compact && !isVideo) ...[
             IconButton(
               tooltip: _text('Previous', 'Önceki'),
@@ -3011,14 +2976,17 @@ class _LibraryScreenState extends State<LibraryScreen>
   Widget _buildSpofflineSeekBar() {
     return StreamBuilder<Duration>(
       stream: _player.stream.position,
-      initialData: Duration.zero,
+      initialData: _player.state.position,
       builder: (context, positionSnapshot) => StreamBuilder<Duration>(
         stream: _player.stream.duration,
-        initialData: Duration.zero,
+        initialData: _player.state.duration,
         builder: (context, durationSnapshot) {
           final position = positionSnapshot.data ?? Duration.zero;
           final duration = durationSnapshot.data ?? Duration.zero;
-          final max = math.max(1, duration.inMilliseconds).toDouble();
+          if (duration <= Duration.zero) {
+            return _buildDurationUnavailable(position);
+          }
+          final max = duration.inMilliseconds.toDouble();
           return Row(
             children: [
               SizedBox(
@@ -3038,7 +3006,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                         .clamp(0, max)
                         .toDouble(),
                     max: max,
-                    onChanged: trackCanSeek
+                    onChanged: _selectedTrack != null
                         ? (value) => _player.seek(
                             Duration(milliseconds: value.round()),
                           )
@@ -3060,8 +3028,34 @@ class _LibraryScreenState extends State<LibraryScreen>
     );
   }
 
-  bool get trackCanSeek =>
-      _selectedTrack != null && _player.state.duration > Duration.zero;
+  Widget _buildDurationUnavailable(Duration position) {
+    final style = Theme.of(context).textTheme.labelSmall;
+    return Row(
+      children: [
+        SizedBox(
+          width: 38,
+          child: Text(
+            _formatDuration(position),
+            style: style,
+            textAlign: TextAlign.right,
+          ),
+        ),
+        Expanded(
+          child: Text(
+            _text('Duration unavailable', 'Süre bilgisi yok'),
+            style: style,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        SizedBox(
+          width: 38,
+          child: Text('--:--', style: style),
+        ),
+      ],
+    );
+  }
 
   void _openSpofflineFullscreenPlayer() {
     final track = _selectedTrack;
@@ -3203,8 +3197,6 @@ class _LibraryScreenState extends State<LibraryScreen>
                             ),
                           ],
                         ),
-                        const SizedBox(height: 18),
-                        SizedBox(width: 280, child: _buildVolumeControl()),
                       ],
                     ),
                   ),
@@ -3215,13 +3207,6 @@ class _LibraryScreenState extends State<LibraryScreen>
         ),
       ),
     );
-  }
-
-  void _toggleSpofflineMute() {
-    final currentVolume = _player.state.volume;
-    final targetVolume = currentVolume <= 0 ? _spofflineLastVolume : 0.0;
-    if (currentVolume > 0) _spofflineLastVolume = currentVolume;
-    _player.setVolume(targetVolume);
   }
 
   Widget _buildDesktopWorkspace() {
@@ -3931,7 +3916,6 @@ class _LibraryScreenState extends State<LibraryScreen>
 
   Widget _buildDesktopPlayerBar(ColorScheme colors) {
     final track = _selectedTrack;
-    final compact = MediaQuery.sizeOf(context).width < 1100;
     return Container(
       decoration: BoxDecoration(
         color: colors.surfaceContainerLow,
@@ -4010,10 +3994,6 @@ class _LibraryScreenState extends State<LibraryScreen>
           ),
           const SizedBox(width: 16),
           Expanded(child: _buildSeekBar()),
-          if (!compact) ...[
-            const SizedBox(width: 20),
-            SizedBox(width: 140, child: _buildVolumeControl()),
-          ],
         ],
       ),
     );
@@ -4213,7 +4193,6 @@ class _LibraryScreenState extends State<LibraryScreen>
             if (!useBuiltInVideoControls) ...[
               const SizedBox(height: 12),
               _buildSeekBar(),
-              _buildVolumeControl(),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -4275,25 +4254,28 @@ class _LibraryScreenState extends State<LibraryScreen>
   Widget _buildSeekBar() {
     return StreamBuilder<Duration>(
       stream: _player.stream.position,
-      initialData: Duration.zero,
+      initialData: _player.state.position,
       builder: (context, positionSnapshot) {
         return StreamBuilder<Duration>(
           stream: _player.stream.duration,
-          initialData: Duration.zero,
+          initialData: _player.state.duration,
           builder: (context, durationSnapshot) {
             final position = positionSnapshot.data ?? Duration.zero;
             final duration = durationSnapshot.data ?? Duration.zero;
+            if (duration <= Duration.zero) {
+              return _buildDurationUnavailable(position);
+            }
             final max = duration.inMilliseconds.toDouble();
             final value = position.inMilliseconds
                 .toDouble()
-                .clamp(0, max > 0 ? max : 1)
+                .clamp(0, max)
                 .toDouble();
 
             return Column(
               children: [
                 Slider(
                   value: value,
-                  max: max > 0 ? max : 1,
+                  max: max,
                   onChanged: _selectedTrack == null || max == 0
                       ? null
                       : (value) =>
@@ -4312,28 +4294,6 @@ class _LibraryScreenState extends State<LibraryScreen>
               ],
             );
           },
-        );
-      },
-    );
-  }
-
-  Widget _buildVolumeControl() {
-    return StreamBuilder<double>(
-      stream: _player.stream.volume,
-      initialData: 100,
-      builder: (context, snapshot) {
-        final volume = (snapshot.data ?? 100).clamp(0, 100).toDouble();
-        return Row(
-          children: [
-            const Icon(Icons.volume_down_outlined, size: 20),
-            Expanded(
-              child: Slider(
-                value: volume,
-                max: 100,
-                onChanged: (value) => _player.setVolume(value),
-              ),
-            ),
-          ],
         );
       },
     );

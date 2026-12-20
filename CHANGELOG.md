@@ -7,12 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Initialize full-screen playback progress from the player's current state and
+  avoid displaying a false seek position when duration is unknown.
+
+### Changed
+
+- Use system volume controls instead of in-app volume sliders and mute buttons.
+
 ## [1.4.1] - 2026-12-20
 
 ### Added
 
 - Open the now-playing track in a full-screen player with seeking, playback
-  navigation, and volume controls.
+  navigation.
 
 ## [1.3.4] - 2026-12-20
 
