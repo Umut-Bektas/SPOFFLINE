@@ -1,4 +1,4 @@
-# spoffline
+# Spoffline
 
 spoffline is a free, open-source music and video player for local files. It
 works offline without an account, ads, or tracking. It is designed to be
